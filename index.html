@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; connect-src 'self' https://ntfy.sh http://localhost:2586; img-src 'self' blob: data:; style-src 'self'; manifest-src 'self'; worker-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#008069">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="PairChat">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>PairChat</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+  <!-- Loading -->
+  <section id="screen-loading" class="screen center">
+    <div class="spinner"></div>
+  </section>
+
+  <!-- Fatal error -->
+  <section id="screen-error" class="screen center" hidden>
+    <div class="card">
+      <div class="logo">⚠️</div>
+      <h1>Something went wrong</h1>
+      <p id="error-text"></p>
+      <button id="btn-retry" class="btn primary">Try again</button>
+    </div>
+  </section>
+
+  <!-- First start: nickname + create / join -->
+  <section id="screen-setup" class="screen center" hidden>
+    <div class="card">
+      <div class="logo"><img src="icons/icon-192.png" alt=""></div>
+      <h1>PairChat</h1>
+      <p class="muted">Private, end-to-end encrypted chat for exactly two phones.</p>
+
+      <label class="field">
+        <span>Your nickname</span>
+        <input id="setup-nick" maxlength="30" autocomplete="off" placeholder="e.g. Sam">
+      </label>
+
+      <button id="btn-create" class="btn primary">Create a new chat</button>
+
+      <div class="divider"><span>or join your partner</span></div>
+
+      <label class="field">
+        <span>Invite code or link</span>
+        <input id="setup-code" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste the code you received">
+      </label>
+      <button id="btn-join" class="btn">Join chat</button>
+
+      <p class="hint" id="install-hint"></p>
+    </div>
+  </section>
+
+  <!-- Waiting for the second phone -->
+  <section id="screen-waiting" class="screen center" hidden>
+    <div class="card">
+      <div class="logo">📨</div>
+      <h1>Invite your partner</h1>
+      <p class="muted">Tap “Share invite” and send it to the other phone (by SMS, WhatsApp, e-mail…). The other phone opens the link, types a nickname and taps “Join chat”. Then the chat is locked to these two phones.</p>
+      <div class="invite-box">
+        <code id="invite-code"></code>
+      </div>
+      <button id="btn-share" class="btn primary">Share invite</button>
+      <button id="btn-copy" class="btn">Copy invite link</button>
+      <p class="hint">iPhone partner: open the link in Safari, tap Share → “Add to Home Screen”, open PairChat from the Home Screen and paste the invite there.</p>
+      <div class="waiting-row"><div class="spinner small"></div><span>Waiting for the other phone…</span></div>
+      <button id="btn-cancel-invite" class="btn danger-text">Cancel and delete this chat</button>
+    </div>
+  </section>
+
+  <!-- The chat -->
+  <section id="screen-chat" class="screen chat" hidden>
+    <header class="chat-header">
+      <div class="avatar" id="peer-avatar">?</div>
+      <button class="peer" id="btn-peer">
+        <span class="peer-name" id="peer-name">Partner</span>
+        <span class="peer-status" id="peer-status">Connecting…</span>
+      </button>
+      <button class="icon-btn" id="btn-menu" aria-label="Menu">
+        <svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M12 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm0 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm0 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/></svg>
+      </button>
+    </header>
+
+    <main id="messages" class="messages">
+      <div class="e2e-note">🔒 Messages and pictures are end-to-end encrypted. No one outside of this chat, not even the server, can read them.</div>
+      <div id="msg-list"></div>
+    </main>
+
+    <footer class="composer">
+      <button class="icon-btn attach" id="btn-attach" aria-label="Send a picture">
+        <svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M21 19V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2zM8.5 13.5l2.5 3 3.5-4.5 4.5 6H5l3.5-4.5z"/></svg>
+      </button>
+      <input type="file" id="file-input" accept="image/*" hidden>
+      <textarea id="text-input" rows="1" maxlength="10000" placeholder="Message" enterkeyhint="send"></textarea>
+      <button class="send-btn" id="btn-send" aria-label="Send">
+        <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M2.01 21 23 12 2.01 3 2 10l15 2-15 2z"/></svg>
+      </button>
+    </footer>
+  </section>
+
+  <!-- Header menu -->
+  <div id="menu-backdrop" class="backdrop clear" hidden>
+    <div class="popup-menu" role="menu">
+      <button data-action="verify">Verify safety code</button>
+      <button data-action="nick">Change my nickname</button>
+      <button data-action="clear">Clear chat (for both phones)</button>
+      <button data-action="unpair" class="danger-text">Unpair &amp; delete everything</button>
+    </div>
+  </div>
+
+  <!-- Message actions (long-press) -->
+  <div id="sheet-backdrop" class="backdrop" hidden>
+    <div class="sheet" id="sheet"></div>
+  </div>
+
+  <!-- Generic dialog -->
+  <div id="dialog-backdrop" class="backdrop" hidden>
+    <div class="dialog">
+      <h2 id="dialog-title"></h2>
+      <div id="dialog-body"></div>
+      <input id="dialog-input" maxlength="30" autocomplete="off" hidden>
+      <div class="dialog-buttons">
+        <button id="dialog-cancel" class="btn-flat">Cancel</button>
+        <button id="dialog-ok" class="btn-flat strong">OK</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Full-screen picture viewer -->
+  <div id="viewer" class="viewer" hidden>
+    <button class="icon-btn viewer-close" id="viewer-close" aria-label="Close">✕</button>
+    <img id="viewer-img" alt="">
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
