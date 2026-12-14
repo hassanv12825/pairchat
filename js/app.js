@@ -857,6 +857,25 @@ async function showVerify() {
   }
 }
 
+// ───────────────────────────── dark mode ─────────────────────────────
+
+function themeLabel(t) {
+  return { auto: 'Auto (follows phone)', dark: 'On', light: 'Off' }[t] || 'Auto (follows phone)';
+}
+
+function updateThemeLabels() {
+  const label = '🌙 Dark mode: ' + themeLabel(window.pairchatTheme.get());
+  $('btn-theme').textContent = label;
+  $('theme-item').textContent = label;
+}
+
+function cycleTheme() {
+  const next = { auto: 'dark', dark: 'light', light: 'auto' }[window.pairchatTheme.get()] || 'auto';
+  window.pairchatTheme.set(next);
+  updateThemeLabels();
+  toast('Dark mode: ' + themeLabel(next));
+}
+
 // ───────────────────────────── small UI helpers ─────────────────────────────
 
 let toastTimer;
@@ -922,7 +941,10 @@ function wireUi() {
     else if (action === 'clear') clearChat();
     else if (action === 'unpair') disconnect();
     else if (action === 'notify') turnOnNotifications();
+    else if (action === 'theme') cycleTheme();
   };
+  $('btn-theme').onclick = cycleTheme;
+  updateThemeLabels();
   $('btn-notify').onclick = turnOnNotifications;
   $('btn-notify-close').onclick = async () => { await S.set('hideNotifyBanner', true); updateNotifyUi(); };
 

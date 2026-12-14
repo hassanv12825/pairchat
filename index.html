@@ -15,6 +15,7 @@
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="stylesheet" href="css/style.css">
+  <script src="js/theme.js"></script>
 </head>
 <body>
 
@@ -54,6 +55,7 @@
       <button id="btn-join" class="btn">Join partner’s chat</button>
 
       <p class="hint" id="install-hint"></p>
+      <p class="hint"><button id="btn-theme" class="link-btn">🌙 Dark mode: Auto</button></p>
     </div>
   </section>
 
@@ -97,6 +99,7 @@
   <div id="menu-backdrop" class="backdrop clear" hidden>
     <div class="popup-menu" role="menu">
       <button data-action="notify">🔔 Turn on notifications</button>
+      <button data-action="theme" id="theme-item">🌙 Dark mode: Auto</button>
       <button data-action="verify">Verify safety code</button>
       <button data-action="clear">Clear chat (for both phones)</button>
       <button data-action="unpair" class="danger-text">Disconnect &amp; erase chat</button>

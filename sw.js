@@ -1,9 +1,9 @@
 // Service worker: lets PairChat be installed on the home screen, open without network,
 // and show notifications. Only the app's own files are cached. Chat data never passes through here.
-const CACHE = 'pairchat-v6';
+const CACHE = 'pairchat-v7';
 const FILES = [
   './', './index.html', './css/style.css', './manifest.webmanifest',
-  './js/app.js', './js/crypto.js', './js/store.js', './js/relay.js', './js/push.js', './js/config.js',
+  './js/app.js', './js/crypto.js', './js/store.js', './js/relay.js', './js/push.js', './js/theme.js', './js/config.js',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',
 ];
 

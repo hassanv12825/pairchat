@@ -5,6 +5,7 @@ A private messenger for **two phones only**. Every message and picture is **end-
 - 💬 Looks like WhatsApp: your messages in **green** bubbles, your partner's in **grey**
 - 🖼️ Send pictures (encrypted, with location data removed)
 - 🗑️ Press and hold your message → **Delete for everyone**
+- 🌙 **Dark mode**: follows your phone's setting automatically, or switch it in the menu ⋮ → **Dark mode** (Auto / On / Off)
 - 🔔 **Notifications** when a message arrives while PairChat is in the background
 - 💨 **Nothing is kept:** when either of you closes the app, the conversation is erased on both phones and each phone gets a new chat code
 - 🧹 **Clear chat** erases the messages on both phones while you stay connected
@@ -73,6 +74,7 @@ js/app.js                   the app (chat, pictures, delete, clear, pairing, res
 js/crypto.js                end-to-end encryption
 js/relay.js                 talks to the relay (only encrypted data)
 js/push.js                  turns notifications on/off
+js/theme.js                 dark mode
 js/store.js                 phone storage (only what's needed to say goodbye)
 js/config.js                relay address (no need to change)
 sw.js, manifest.webmanifest, icons/   lets it install like an app
