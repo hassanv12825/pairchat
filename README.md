@@ -4,7 +4,6 @@ A private messenger for **two phones only**. Every message and picture is **end-
 
 - 💬 Looks like WhatsApp: your messages in **green** bubbles, your partner's in **grey**
 - 🖼️ Send pictures (encrypted, with location data removed)
-- 🏷️ Each phone picks its own nickname
 - 🗑️ Press and hold your message → **Delete for everyone**
 - 🔔 **Notifications** when a message arrives while PairChat is in the background
 - 💨 **Nothing is kept:** when either of you closes the app, the conversation is erased on both phones and each phone gets a new chat code
@@ -24,12 +23,12 @@ A private messenger for **two phones only**. Every message and picture is **end-
 
 ## Start chatting
 
-1. Open your app link and type a nickname. You immediately get **your chat code**.
+1. Open your app link. You immediately see **your chat code**.
 2. Tap **Share my code** and send it to your partner (SMS, WhatsApp, e-mail…).
-3. Your partner opens the link, types a nickname and taps **Join chat**. Or they open PairChat, paste your code under *“Got a code from your partner?”* and tap **Join partner’s chat**.
+3. Your partner just opens the link, and they're connected. Or they open PairChat, paste your code under *“Got a code from your partner?”* and tap **Join partner’s chat**.
 4. You're connected. Chat away. 🎉
 
-**Optional, but recommended:** tap your partner's name at the top. If the **safety code** is the same on both phones, your chat is 100% private.
+**Optional, but recommended:** tap **Partner** at the top. If the **safety code** is the same on both phones, your chat is 100% private.
 
 Tip: add PairChat to your home screen so it opens like an app. iPhone: Share → **Add to Home Screen**. Android: menu ⋮ → **Add to Home screen**.
 
@@ -37,8 +36,8 @@ Tip: add PairChat to your home screen so it opens like an app. iPhone: Share →
 
 ## How "nothing is kept" works
 
-- Messages and pictures exist **only while the app is open**. Nothing is written to the phone's storage. Only your nickname is remembered.
-- **When either of you closes PairChat**, the other phone is told right away. Its conversation is erased, it shows *“… left. The conversation was erased.”*, and it shows a new code. To chat again, send each other the new code.
+- Messages and pictures exist **only while the app is open**. Nothing is written to the phone's storage.
+- **When either of you closes PairChat**, the other phone is told right away. Its conversation is erased, it shows *“Your partner left. The conversation was erased.”*, and it shows a new code. To chat again, send each other the new code.
 - **Switching to another app for a moment** (for example to send the code) does **not** end the chat.
 - **If the phone closes PairChat silently** (phones sometimes do this to apps left in the background), the goodbye is sent the next time that phone opens PairChat. Until then the other phone may still show the chat, but nothing more can reach the phone that's gone.
 - **Disconnect:** menu ⋮ → **Disconnect & erase chat** ends it on purpose, the same way.
@@ -46,10 +45,10 @@ Tip: add PairChat to your home screen so it opens like an app. iPhone: Share →
 ## Notifications 🔔
 
 1. In the chat, tap **Turn on** in the bar at the top, or menu ⋮ → **Turn on notifications**, then allow.
-2. If you're in another app when a message arrives, you get a notification like **“Sam: 💬 New message”** or **“Sam: 📷 Photo”**. Tap it to go back to the chat.
+2. If you're in another app when a message arrives, you get a notification **“PairChat: 💬 New message”** or **“PairChat: 📷 Photo”**. Tap it to go back to the chat.
 
 - **iPhone:** notifications only work when PairChat is opened from the **Home Screen** (Share → **Add to Home Screen**). Apple's rule; needs iOS 16.4 or newer.
-- The notification never contains the message text, only who it's from. The relay only learns "there's a new message", nothing else.
+- The notification never contains the message text. The relay only learns "there's a new message", nothing else.
 - Your partner's phone sends the notification only if you haven't seen the message within a few seconds, and at most once a minute.
 - **Closing** PairChat still ends the chat. Notifications are for when it's in the background.
 
@@ -74,7 +73,7 @@ js/app.js                   the app (chat, pictures, delete, clear, pairing, res
 js/crypto.js                end-to-end encryption
 js/relay.js                 talks to the relay (only encrypted data)
 js/push.js                  turns notifications on/off
-js/store.js                 remembers only your nickname
+js/store.js                 phone storage (only what's needed to say goodbye)
 js/config.js                relay address (no need to change)
 sw.js, manifest.webmanifest, icons/   lets it install like an app
 ```

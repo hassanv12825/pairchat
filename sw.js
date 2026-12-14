@@ -1,6 +1,6 @@
 // Service worker: lets PairChat be installed on the home screen, open without network,
 // and show notifications. Only the app's own files are cached. Chat data never passes through here.
-const CACHE = 'pairchat-v5';
+const CACHE = 'pairchat-v6';
 const FILES = [
   './', './index.html', './css/style.css', './manifest.webmanifest',
   './js/app.js', './js/crypto.js', './js/store.js', './js/relay.js', './js/push.js', './js/config.js',
@@ -38,8 +38,8 @@ self.addEventListener('fetch', (e) => {
 
 // ───────────── Notifications ─────────────
 // The relay wakes the phone with an encrypted "you have a message" ping. We decrypt it here
-// with the current chat's key (kept on the phone only while a chat is active) to show the
-// sender's nickname. The message text itself is never put in a notification.
+// with the current chat's key (kept on the phone only while a chat is active) to see whether
+// it's a message or a photo. The message text itself is never put in a notification.
 
 self.addEventListener('push', (event) => {
   event.waitUntil(showPushNotification(event));
@@ -58,7 +58,6 @@ async function showPushNotification(event) {
     if (typeof ping === 'string' && ping.startsWith('pc1n.')) {
       const info = await decryptPing(ping.slice(5));
       if (info) {
-        title = String(info.nick || 'PairChat').slice(0, 30);
         body = info.kind === 'image' ? '📷 Photo' : '💬 New message';
       }
     }

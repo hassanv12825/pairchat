@@ -33,24 +33,6 @@
     </div>
   </section>
 
-  <!-- First start: nickname -->
-  <section id="screen-setup" class="screen center" hidden>
-    <div class="card">
-      <div class="logo"><img src="icons/icon-192.png" alt=""></div>
-      <h1>PairChat</h1>
-      <p class="muted">Private, end-to-end encrypted chat for two phones. Nothing is kept: when either of you closes the app, the conversation is erased.</p>
-
-      <label class="field">
-        <span>Your nickname</span>
-        <input id="setup-nick" maxlength="30" autocomplete="off" placeholder="e.g. Sam">
-      </label>
-
-      <button id="btn-continue" class="btn primary">Continue</button>
-
-      <p class="hint" id="install-hint"></p>
-    </div>
-  </section>
-
   <!-- Your code + join partner -->
   <section id="screen-waiting" class="screen center" hidden>
     <div class="card">
@@ -71,14 +53,14 @@
       </label>
       <button id="btn-join" class="btn">Join partner’s chat</button>
 
-      <p class="hint">You are <b id="me-name"></b> · <button id="btn-rename" class="link-btn">change nickname</button></p>
+      <p class="hint" id="install-hint"></p>
     </div>
   </section>
 
   <!-- The chat -->
   <section id="screen-chat" class="screen chat" hidden>
     <header class="chat-header">
-      <div class="avatar" id="peer-avatar">?</div>
+      <div class="avatar" id="peer-avatar">👤</div>
       <button class="peer" id="btn-peer">
         <span class="peer-name" id="peer-name">Partner</span>
         <span class="peer-status" id="peer-status">Connecting…</span>
@@ -116,7 +98,6 @@
     <div class="popup-menu" role="menu">
       <button data-action="notify">🔔 Turn on notifications</button>
       <button data-action="verify">Verify safety code</button>
-      <button data-action="nick">Change my nickname</button>
       <button data-action="clear">Clear chat (for both phones)</button>
       <button data-action="unpair" class="danger-text">Disconnect &amp; erase chat</button>
     </div>

@@ -3,8 +3,8 @@ import * as S from './store.js';
 import * as R from './relay.js';
 import * as P from './push.js';
 
-// PairChat keeps the conversation ONLY in memory. Nothing is written to the phone except the
-// nickname. When either person closes the app, the conversation is gone on both phones and
+// PairChat keeps the conversation ONLY in memory. Nothing about it is written to the phone.
+// When either person closes the app, the conversation is gone on both phones and
 // each phone gets a brand-new chat code.
 //
 // How the other phone learns that you left:
@@ -14,7 +14,7 @@ import * as P from './push.js';
 //     remembers the old chat's address and key, and forgets them right after.
 
 const $ = (id) => document.getElementById(id);
-const SCREENS = ['loading', 'error', 'setup', 'waiting', 'chat'];
+const SCREENS = ['loading', 'error', 'waiting', 'chat'];
 const HOUR = 3600_000;
 const MAX_IMAGE_BYTES = 500_000;
 const RESEND_TEXT_AFTER = 11 * HOUR;  // relay keeps text 12 h
@@ -26,8 +26,6 @@ const ICON_CLOCK = '<svg class="tick pending" viewBox="0 0 16 16"><path fill="cu
 const ICON_SENT = '<svg class="tick" viewBox="0 0 14 11"><path fill="none" stroke="currentColor" stroke-width="1.7" d="M1.5 6l3.5 3.5L12.5 2"/></svg>';
 const ICON_DELIVERED = '<svg class="tick delivered" viewBox="0 0 20 11"><path fill="none" stroke="currentColor" stroke-width="1.7" d="M1 6l3.5 3.5L11 2M8.2 8.7l.8.8L16.5 2"/></svg>';
 
-let myNick = '';
-let pendingInvite = null; // invite from a link, used after the nickname is entered
 let hiddenAt = 0;
 let st = freshSession();
 
@@ -35,7 +33,7 @@ function freshSession() {
   return {
     role: null,            // 'A' = made the code, 'B' = joined with the partner's code
     secret: null, topic: null, identity: null, peerRaw: null, chatKey: null,
-    peerNick: '', peerNickTs: 0, verified: false, clearedAt: 0,
+    verified: false, clearedAt: 0,
     messages: [], urls: new Map(), outbox: new Map(), tombstones: new Set(),
     seen: new Set(), lastTime: 0, acked: new Set(), pendingAcks: new Set(), ackTimer: null,
     sub: null, online: false, queue: Promise.resolve(),
@@ -64,15 +62,14 @@ async function init() {
   await S.del('role', 'secret', 'identity', 'peerRaw', 'chatKey', 'peerNick', 'peerNickTs', 'verified',
     'clearedAt', 'lastTime', 'seen', 'tombstones');
 
+  await S.del('nickname'); // nicknames are no longer used
   await sayGoodbyeToLastChat();
 
-  myNick = (await S.get('nickname')) || '';
-  pendingInvite = parseInvite(location.hash.slice(1));
+  const invite = parseInvite(location.hash.slice(1));
   if (location.hash) history.replaceState(null, '', location.pathname + location.search);
 
-  if (!myNick) return showSetup();
-  if (pendingInvite) return joinChat(pendingInvite);
   await newCode();
+  if (invite) await joinChat(invite);
 }
 
 /** If the app was closed without saying goodbye, tell the old partner now. */
@@ -102,7 +99,7 @@ function fatal(message) {
   show('error');
 }
 
-// ───────────────────────────── nickname / codes / joining ─────────────────────────────
+// ───────────────────────────── codes / joining ─────────────────────────────
 
 /** Code = base64url(secret[32] + public key[65]); accepts a code or a full link. */
 function parseInvite(text) {
@@ -120,27 +117,6 @@ function parseInvite(text) {
 
 const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-
-function showSetup() {
-  $('setup-nick').value = myNick;
-  $('btn-continue').textContent = pendingInvite ? 'Join chat' : 'Continue';
-  let hint = '';
-  if (!isStandalone()) {
-    hint = isIOS()
-      ? 'Tip for iPhone: tap Share → “Add to Home Screen”, then open PairChat from your Home Screen.'
-      : 'Tip: open the browser menu ⋮ → “Add to Home screen” to get PairChat as an app icon.';
-  }
-  $('install-hint').textContent = hint;
-  show('setup');
-}
-
-async function saveNickFromSetup() {
-  const n = $('setup-nick').value.trim().replace(/\s+/g, ' ').slice(0, 30);
-  if (!n) { toast('Please type a nickname first'); $('setup-nick').focus(); return; }
-  myNick = n;
-  await S.set('nickname', n);
-  if (pendingInvite) await joinChat(pendingInvite); else await newCode();
-}
 
 /** Ends whatever session is running (no goodbye) and clears it from memory. */
 function dropSession() {
@@ -160,14 +136,20 @@ async function newCode() {
   const secret = C.randomBytes(32);
   Object.assign(st, { role: 'A', secret, identity: await C.generateIdentity(), topic: await C.topicFor(secret) });
   $('invite-code').textContent = inviteCode();
-  $('me-name').textContent = myNick;
   $('setup-code').value = '';
+  $('install-hint').textContent = installHint();
   show('waiting');
   startRelay();
 }
 
+function installHint() {
+  if (isStandalone()) return '';
+  return isIOS()
+    ? 'Tip for iPhone: tap Share → “Add to Home Screen”, then open PairChat from your Home Screen (needed for notifications).'
+    : 'Tip: open the browser menu ⋮ → “Add to Home screen” to get PairChat as an app icon.';
+}
+
 async function joinChat(invite) {
-  pendingInvite = null;
   if (!invite) { toast('That code doesn’t look right. Copy it again completely.'); return; }
   if (st.role === 'A' && C.bytesEqual(invite.secret, st.secret)) { toast('That’s your own code. Send it to your partner.'); return; }
   try {
@@ -176,8 +158,8 @@ async function joinChat(invite) {
     const topic = await C.topicFor(invite.secret);
     dropSession();
     Object.assign(st, { role: 'B', secret: invite.secret, identity, peerRaw: invite.pub, chatKey, topic });
-    // "Hello": my public key + nickname (encrypted). Only the holder of the code can read it.
-    const sealed = await C.seal(chatKey, C.utf8.encode(JSON.stringify({ nick: myNick, ts: Date.now() })), aadHello(topic));
+    // "Hello": my public key + an encrypted proof. Only the holder of the code can check it.
+    const sealed = await C.seal(chatKey, C.utf8.encode(JSON.stringify({ ts: Date.now() })), aadHello(topic));
     const body = 'pc1h.' + C.b64uEncode(identity.publicRaw) + '.' + C.b64uEncode(sealed);
     st.outbox.set('hello', { id: 'hello', kind: 'hello', body, ts: 0, sentAt: 0 });
     await rememberForGoodbye();
@@ -298,7 +280,6 @@ async function handleHello(body) {
   if (st.role !== 'A') return;
   const [, pubStr, sealedStr] = body.split('.');
   let pub;
-  let info;
   let key;
   try {
     pub = C.b64uDecode(pubStr);
@@ -308,16 +289,15 @@ async function handleHello(body) {
       return;
     }
     key = await C.deriveChatKey(st.identity.privateKey, pub, st.secret);
-    info = JSON.parse(C.utf8.decode(await C.open(key, C.b64uDecode(sealedStr), aadHello(st.topic))));
+    JSON.parse(C.utf8.decode(await C.open(key, C.b64uDecode(sealedStr), aadHello(st.topic))));
   } catch {
     return; // not a valid hello for this code
   }
-  Object.assign(st, { peerRaw: pub, chatKey: key, peerNick: String(info.nick || '').slice(0, 30), peerNickTs: info.ts || 0 });
+  Object.assign(st, { peerRaw: pub, chatKey: key });
   await rememberForGoodbye();
   enterChat();
-  toast(`Connected with ${st.peerNick || 'your partner'} 🎉`);
+  toast('Connected with your partner 🎉');
   queueAck('hello');
-  await sendNickname();
   onConnected();
 }
 
@@ -345,7 +325,7 @@ async function applyEvent(ev) {
       const rec = { id: ev.id, mine: false, ts: ev.ts, type: ev.k === 'img' ? 'image' : 'text' };
       if (ev.k === 'msg') rec.text = String(ev.text); else rec.image = C.b64uDecode(ev.data);
       addMessage(rec);
-      if (document.hidden) P.showLocal(st.peerNick || 'PairChat', rec.type === 'image' ? '📷 Photo' : '💬 New message').catch(() => {});
+      if (document.hidden) P.showLocal('PairChat', rec.type === 'image' ? '📷 Photo' : '💬 New message').catch(() => {});
       return;
     }
     case 'del':
@@ -355,13 +335,6 @@ async function applyEvent(ev) {
     case 'clear':
       queueAck(ev.id);
       clearLocal(ev.ts);
-      return;
-    case 'nick':
-      queueAck(ev.id);
-      if (ev.ts > st.peerNickTs) {
-        Object.assign(st, { peerNick: String(ev.nick).slice(0, 30), peerNickTs: ev.ts });
-        updateHeader();
-      }
       return;
     case 'ack':
       for (const id of ev.ids || []) {
@@ -383,7 +356,7 @@ async function applyEvent(ev) {
       return;
     case 'bye':
     case 'unpair':
-      await endChat(`${st.peerNick || 'Your partner'} left. The conversation was erased.`, false);
+      await endChat('Your partner left. The conversation was erased.', false);
       return;
     default:
   }
@@ -533,7 +506,7 @@ async function sendPing(s, kind) {
   if (Date.now() - s.lastPing < PING_GAP) return;
   s.lastPing = Date.now();
   try {
-    const info = { nick: myNick, kind };
+    const info = { kind };
     const sealed = await C.seal(s.chatKey, C.utf8.encode(JSON.stringify(info)), aadNotify(s.topic));
     await R.publish(s.peerNotifyTopic, 'pc1n.' + C.b64uEncode(sealed));
   } catch {
@@ -553,9 +526,8 @@ function enterChat() {
 function updateHeader() {
   if (!st.chatKey) return;
   const waitingForPartner = st.role === 'B' && st.outbox.has('hello');
-  const name = st.peerNick || 'Partner';
+  const name = 'Partner';
   $('peer-name').textContent = name;
-  $('peer-avatar').textContent = (Array.from(name)[0] || '?').toUpperCase();
   let status;
   if (!st.online) status = 'Connecting…';
   else if (waitingForPartner) status = 'Waiting for your partner to connect…';
@@ -711,11 +683,6 @@ async function sendPicture(file) {
     console.error(e);
     toast('Could not send this picture.');
   }
-}
-
-async function sendNickname() {
-  for (const it of st.outbox.values()) if (it.kind === 'nick') st.outbox.delete(it.id);
-  await queueEvent({ k: 'nick', id: C.randomId(), from: st.role, ts: Date.now(), nick: myNick });
 }
 
 async function loadImage(file) {
@@ -890,18 +857,6 @@ async function showVerify() {
   }
 }
 
-async function changeNickname() {
-  const value = await dialog({ title: 'Your nickname', input: myNick, okText: 'Save' });
-  if (value === false) return;
-  const nick = String(value).trim().replace(/\s+/g, ' ').slice(0, 30);
-  if (!nick) return;
-  myNick = nick;
-  await S.set('nickname', nick);
-  $('me-name').textContent = nick;
-  if (st.chatKey) await sendNickname();
-  toast('Nickname updated');
-}
-
 // ───────────────────────────── small UI helpers ─────────────────────────────
 
 let toastTimer;
@@ -953,13 +908,10 @@ function autoGrow() {
 function wireUi() {
   $('btn-retry').onclick = () => location.reload();
 
-  $('btn-continue').onclick = saveNickFromSetup;
-  $('setup-nick').onkeydown = (e) => { if (e.key === 'Enter') saveNickFromSetup(); };
   $('btn-join').onclick = () => joinChat(parseInvite($('setup-code').value));
   $('setup-code').onkeydown = (e) => { if (e.key === 'Enter') $('btn-join').click(); };
   $('btn-share').onclick = shareInvite;
   $('btn-copy').onclick = () => copyText(inviteLink(), 'Link copied. Paste it in a message to your partner.');
-  $('btn-rename').onclick = changeNickname;
 
   $('btn-menu').onclick = () => { $('menu-backdrop').hidden = false; };
   $('btn-peer').onclick = showVerify;
@@ -967,7 +919,6 @@ function wireUi() {
     const action = e.target.closest('button')?.dataset.action;
     $('menu-backdrop').hidden = true;
     if (action === 'verify') showVerify();
-    else if (action === 'nick') changeNickname();
     else if (action === 'clear') clearChat();
     else if (action === 'unpair') disconnect();
     else if (action === 'notify') turnOnNotifications();
