@@ -6,6 +6,7 @@ A private messenger for **two phones only**. Every message and picture is **end-
 - 🖼️ Send pictures (encrypted, with location data removed)
 - 🏷️ Each phone picks its own nickname
 - 🗑️ Press and hold your message → **Delete for everyone**
+- 🔔 **Notifications** when a message arrives while PairChat is in the background
 - 💨 **Nothing is kept:** when either of you closes the app, the conversation is erased on both phones and each phone gets a new chat code
 - 🧹 **Clear chat** erases the messages on both phones while you stay connected
 - ✔ One grey tick = sent, two blue ticks = arrived on your partner's phone
@@ -42,9 +43,18 @@ Tip: add PairChat to your home screen so it opens like an app. iPhone: Share →
 - **If the phone closes PairChat silently** (phones sometimes do this to apps left in the background), the goodbye is sent the next time that phone opens PairChat. Until then the other phone may still show the chat, but nothing more can reach the phone that's gone.
 - **Disconnect:** menu ⋮ → **Disconnect & erase chat** ends it on purpose, the same way.
 
+## Notifications 🔔
+
+1. In the chat, tap **Turn on** in the bar at the top, or menu ⋮ → **Turn on notifications**, then allow.
+2. If you're in another app when a message arrives, you get a notification like **“Sam: 💬 New message”** or **“Sam: 📷 Photo”**. Tap it to go back to the chat.
+
+- **iPhone:** notifications only work when PairChat is opened from the **Home Screen** (Share → **Add to Home Screen**). Apple's rule; needs iOS 16.4 or newer.
+- The notification never contains the message text, only who it's from. The relay only learns "there's a new message", nothing else.
+- Your partner's phone sends the notification only if you haven't seen the message within a few seconds, and at most once a minute.
+- **Closing** PairChat still ends the chat. Notifications are for when it's in the background.
+
 ## Good to know
 
-- **No notifications.** Keep the app open while you chat.
 - Messages sent while your partner is briefly in another app arrive when they come back. One grey tick = sent, two blue ticks = arrived.
 - The free relay (ntfy.sh) allows about 250 messages per day per internet connection.
 - The relay may hold the scrambled messages for up to 12 hours (pictures 3 hours). Without the keys, which are erased when the chat ends, nobody can ever unscramble them.
@@ -63,6 +73,7 @@ index.html, css/style.css   the screens and WhatsApp-like look
 js/app.js                   the app (chat, pictures, delete, clear, pairing, resending)
 js/crypto.js                end-to-end encryption
 js/relay.js                 talks to the relay (only encrypted data)
+js/push.js                  turns notifications on/off
 js/store.js                 remembers only your nickname
 js/config.js                relay address (no need to change)
 sw.js, manifest.webmanifest, icons/   lets it install like an app

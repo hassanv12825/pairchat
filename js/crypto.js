@@ -66,6 +66,13 @@ export async function topicFor(secret) {
   return 'pc_' + b64uEncode(h).slice(0, 40);
 }
 
+/** Each phone's notification topic (only "you have a message" pings go there). */
+export async function notifyTopicFor(secret, role) {
+  const data = new Uint8Array([...te.encode('pairchat-notify:' + role + ':'), ...secret]);
+  const h = new Uint8Array(await subtle.digest('SHA-256', data));
+  return 'pcn_' + b64uEncode(h).slice(0, 40);
+}
+
 /** Encrypt bytes → one byte array: IV (12 bytes) followed by ciphertext. */
 export async function seal(key, plainBytes, aad) {
   const iv = randomBytes(12);

@@ -88,6 +88,12 @@
       </button>
     </header>
 
+    <div id="notify-banner" class="notify-banner" hidden>
+      <span id="notify-text"></span>
+      <button id="btn-notify" class="notify-on">Turn on</button>
+      <button id="btn-notify-close" class="notify-close" aria-label="Hide">✕</button>
+    </div>
+
     <main id="messages" class="messages">
       <div class="e2e-note">🔒 Messages and pictures are end-to-end encrypted. Nothing is saved: when either of you closes PairChat, this conversation is erased from both phones.</div>
       <div id="msg-list"></div>
@@ -108,6 +114,7 @@
   <!-- Header menu -->
   <div id="menu-backdrop" class="backdrop clear" hidden>
     <div class="popup-menu" role="menu">
+      <button data-action="notify">🔔 Turn on notifications</button>
       <button data-action="verify">Verify safety code</button>
       <button data-action="nick">Change my nickname</button>
       <button data-action="clear">Clear chat (for both phones)</button>

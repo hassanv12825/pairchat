@@ -201,3 +201,10 @@ code { background: #f0f2f5; padding: 1px 5px; border-radius: 4px; font-size: 90%
 }
 .link-btn { background: none; border: 0; padding: 0; color: var(--header); text-decoration: underline; font-size: inherit; }
 .card h1 + .muted { margin-bottom: 10px; }
+.notify-banner {
+  display: flex; align-items: center; gap: 8px; background: #fff; color: #3b4a54; font-size: 13.5px;
+  padding: 8px 8px 8px 14px; box-shadow: 0 1px 3px rgba(0,0,0,.12); z-index: 1; flex-shrink: 0;
+}
+.notify-banner span { flex: 1; line-height: 1.35; }
+.notify-on { background: var(--accent); color: #fff; border: 0; border-radius: 16px; padding: 7px 14px; font-weight: 600; font-size: 13.5px; }
+.notify-close { background: none; border: 0; color: var(--muted); font-size: 16px; padding: 6px; }

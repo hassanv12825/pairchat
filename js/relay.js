@@ -11,7 +11,7 @@ if (location.hostname === 'localhost') {
 }
 
 async function check(res) {
-  if (res.status === 429) throw Object.assign(new Error('The relay’s daily limit was reached. Try again later.'), { code: 'limit' });
+  if (res.status === 429) throw Object.assign(new Error('Too many messages right now. Wait a minute and try again.'), { code: 'limit' });
   if (!res.ok) throw new Error('Relay error ' + res.status);
   return res.json();
 }
@@ -29,6 +29,8 @@ export async function publishFile(topic, text, bytes) {
     headers: { 'X-Filename': 'data.bin', 'X-Message': text },
   }));
 }
+
+export const relayBase = () => base;
 
 export async function download(url) {
   const res = await fetch(url);

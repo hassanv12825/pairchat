@@ -1,6 +1,7 @@
 import * as C from './crypto.js';
 import * as S from './store.js';
 import * as R from './relay.js';
+import * as P from './push.js';
 
 // PairChat keeps the conversation ONLY in memory. Nothing is written to the phone except the
 // nickname. When either person closes the app, the conversation is gone on both phones and
@@ -18,6 +19,8 @@ const HOUR = 3600_000;
 const MAX_IMAGE_BYTES = 500_000;
 const RESEND_TEXT_AFTER = 11 * HOUR;  // relay keeps text 12 h
 const RESEND_FILE_AFTER = 2.5 * HOUR; // relay keeps files 3 h
+const PING_AFTER = 8000;              // no confirmation by then → partner is away → notify them
+const PING_GAP = 60_000;              // at most one notification per minute
 
 const ICON_CLOCK = '<svg class="tick pending" viewBox="0 0 16 16"><path fill="currentColor" d="M8 1.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zm0 1.4a5.1 5.1 0 1 1 0 10.2A5.1 5.1 0 0 1 8 2.9zM7.3 4.5v4l3.2 1.9.7-1.1-2.5-1.5V4.5z"/></svg>';
 const ICON_SENT = '<svg class="tick" viewBox="0 0 14 11"><path fill="none" stroke="currentColor" stroke-width="1.7" d="M1.5 6l3.5 3.5L12.5 2"/></svg>';
@@ -37,11 +40,14 @@ function freshSession() {
     seen: new Set(), lastTime: 0, acked: new Set(), pendingAcks: new Set(), ackTimer: null,
     sub: null, online: false, queue: Promise.resolve(),
     flushing: false, flushAgain: false, flushTimer: null, stick: true, ended: false,
+    myNotifyTopic: null, peerNotifyTopic: null, pushSub: null, notifyOn: false, peerNotify: false,
+    pingTimer: null, lastPing: 0,
   };
 }
 
 const aadEvent = (topic) => `pairchat|v2|event|${topic}`;
 const aadHello = (topic) => `pairchat|v2|hello|${topic}`;
+const aadNotify = (topic) => `pairchat|v2|notify|${topic}`;
 
 // ───────────────────────────── start-up ─────────────────────────────
 
@@ -142,6 +148,7 @@ function dropSession() {
   st.sub?.close();
   clearTimeout(st.ackTimer);
   clearTimeout(st.flushTimer);
+  clearTimeout(st.pingTimer);
   for (const url of st.urls.values()) URL.revokeObjectURL(url);
   st = freshSession();
   $('msg-list').replaceChildren();
@@ -176,6 +183,7 @@ async function joinChat(invite) {
     await rememberForGoodbye();
     enterChat();
     startRelay();
+    onConnected();
   } catch (e) {
     console.error(e);
     toast('Could not join: ' + (e.message || e));
@@ -222,6 +230,7 @@ async function endChat(message, tellPartner) {
   if (tellPartner && s.chatKey) {
     try { await R.publish(s.topic, await byeBody(s)); } catch { /* their chat ends when they close the app */ }
   }
+  if (s.pushSub) await P.setTopics(s.pushSub, []).catch(() => {});
   await S.del('lastChat');
   await newCode();
   if (message) toast(message);
@@ -231,6 +240,7 @@ async function endChat(message, tellPartner) {
 window.addEventListener('pagehide', (e) => {
   if (e.persisted || !st.byeBody) return;
   R.publish(st.topic, st.byeBody, true).catch(() => {});
+  if (st.pushSub) P.setTopics(st.pushSub, [], true).catch(() => {});
 });
 
 // ───────────────────────────── relay connection ─────────────────────────────
@@ -308,6 +318,7 @@ async function handleHello(body) {
   toast(`Connected with ${st.peerNick || 'your partner'} 🎉`);
   queueAck('hello');
   await sendNickname();
+  onConnected();
 }
 
 /** A third phone tried to join a chat that already has two people: tell it "full". */
@@ -334,6 +345,7 @@ async function applyEvent(ev) {
       const rec = { id: ev.id, mine: false, ts: ev.ts, type: ev.k === 'img' ? 'image' : 'text' };
       if (ev.k === 'msg') rec.text = String(ev.text); else rec.image = C.b64uDecode(ev.data);
       addMessage(rec);
+      if (document.hidden) P.showLocal(st.peerNick || 'PairChat', rec.type === 'image' ? '📷 Photo' : '💬 New message').catch(() => {});
       return;
     }
     case 'del':
@@ -358,6 +370,10 @@ async function applyEvent(ev) {
         setStatus(id, 'delivered');
       }
       updateHeader();
+      return;
+    case 'prefs':
+      queueAck(ev.id);
+      st.peerNotify = !!ev.notify;
       return;
     case 'full':
       if (st.role !== 'B' || !st.outbox.has('hello')) return; // only before we got in
@@ -441,6 +457,88 @@ async function flushOutbox() {
   if (retry) s.flushTimer = setTimeout(flushOutbox, 20_000);
   if (s.flushAgain) flushOutbox();
   updateHeader();
+}
+
+// ───────────────────────────── notifications ─────────────────────────────
+
+/** Called once both phones are connected. */
+async function onConnected() {
+  const s = st;
+  const peerRole = s.role === 'A' ? 'B' : 'A';
+  s.myNotifyTopic = await C.notifyTopicFor(s.secret, s.role);
+  s.peerNotifyTopic = await C.notifyTopicFor(s.secret, peerRole);
+  try {
+    const sub = await P.current();
+    if (sub && s === st) await activateNotifications(sub);
+  } catch (e) {
+    console.warn('Notifications not available', e);
+  }
+  updateNotifyUi();
+}
+
+async function activateNotifications(sub) {
+  await P.setTopics(sub, [st.myNotifyTopic]);
+  Object.assign(st, { pushSub: sub, notifyOn: true });
+  await queueEvent({ k: 'prefs', id: C.randomId(), from: st.role, ts: Date.now(), notify: true });
+  updateNotifyUi();
+}
+
+async function turnOnNotifications() {
+  if (!P.supported()) {
+    toast(isIOS() && !isStandalone()
+      ? 'On iPhone, first add PairChat to your Home Screen (Share → Add to Home Screen) and open it from there.'
+      : 'This browser can’t show notifications.');
+    return;
+  }
+  try {
+    const sub = await P.enable();
+    if (st.myNotifyTopic) await activateNotifications(sub);
+    toast('🔔 Notifications are on');
+  } catch (e) {
+    console.error(e);
+    toast(e.code === 'denied'
+      ? 'Notifications are blocked. Allow them for PairChat in your phone’s Settings, then try again.'
+      : 'Could not turn on notifications: ' + (e.message || e));
+  }
+  updateNotifyUi();
+}
+
+async function updateNotifyUi() {
+  const banner = $('notify-banner');
+  const item = document.querySelector('[data-action=notify]');
+  const hideBanner = await S.get('hideNotifyBanner');
+  item.hidden = st.notifyOn;
+  let text = null;
+  if (!st.notifyOn && !hideBanner && st.chatKey) {
+    if (P.supported() && Notification.permission !== 'denied') text = '🔔 Get a notification when a message arrives';
+    else if (!P.supported() && isIOS() && !isStandalone()) text = '🔔 For notifications on iPhone: Share → “Add to Home Screen”, then open PairChat from there.';
+  }
+  banner.hidden = !text;
+  if (text) {
+    $('notify-text').textContent = text;
+    $('btn-notify').hidden = !P.supported();
+  }
+}
+
+/** If the partner hasn't confirmed our message soon, they're away: wake their phone. */
+function schedulePing(kind) {
+  const s = st;
+  clearTimeout(s.pingTimer);
+  s.pingTimer = setTimeout(() => sendPing(s, kind), PING_AFTER);
+}
+
+async function sendPing(s, kind) {
+  if (s !== st || s.ended || !s.peerNotify || !s.peerNotifyTopic) return;
+  if (!s.messages.some((m) => m.mine && m.status !== 'delivered')) return;
+  if (Date.now() - s.lastPing < PING_GAP) return;
+  s.lastPing = Date.now();
+  try {
+    const info = { nick: myNick, kind };
+    const sealed = await C.seal(s.chatKey, C.utf8.encode(JSON.stringify(info)), aadNotify(s.topic));
+    await R.publish(s.peerNotifyTopic, 'pc1n.' + C.b64uEncode(sealed));
+  } catch {
+    // Not critical: the message itself is still waiting for them.
+  }
 }
 
 // ───────────────────────────── chat screen ─────────────────────────────
@@ -587,6 +685,7 @@ async function sendMessage(type, payload) {
   else { ev.k = 'img'; ev.data = C.b64uEncode(payload); rec.image = payload; }
   addMessage(rec);
   await queueEvent(ev);
+  schedulePing(type);
 }
 
 async function sendText() {
@@ -871,7 +970,10 @@ function wireUi() {
     else if (action === 'nick') changeNickname();
     else if (action === 'clear') clearChat();
     else if (action === 'unpair') disconnect();
+    else if (action === 'notify') turnOnNotifications();
   };
+  $('btn-notify').onclick = turnOnNotifications;
+  $('btn-notify-close').onclick = async () => { await S.set('hideNotifyBanner', true); updateNotifyUi(); };
 
   const ta = $('text-input');
   ta.addEventListener('input', autoGrow);
