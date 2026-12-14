@@ -245,7 +245,7 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; font-
 }
 .call-name { font-size: 26px; font-weight: 500; }
 .call-status { margin-top: 8px; font-size: 16px; color: #aebac1; font-variant-numeric: tabular-nums; }
-.call-actions { display: flex; justify-content: center; gap: 56px; }
+.call-actions { display: flex; justify-content: center; gap: 36px; }
 .call-btn { background: none; border: 0; color: #e9edef; display: flex; flex-direction: column; align-items: center; gap: 8px; font-size: 14px; }
 .call-btn .round {
   width: 64px; height: 64px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
@@ -260,6 +260,18 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; font-
   border: 0; width: 100%; padding: 9px 12px; background: #00a884; color: #fff; font-size: 14px; font-weight: 500;
   font-variant-numeric: tabular-nums; flex-shrink: 0;
 }
+.call-btn span:last-child { max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.call-outputs { position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: flex-end; z-index: 2; }
+.call-outputs-sheet {
+  width: 100%; background: #233138; border-radius: 16px 16px 0 0; text-align: left;
+  padding: 18px 8px calc(12px + var(--safe-bottom));
+}
+.call-outputs-sheet h3 { margin: 0 14px 10px; font-size: 17px; font-weight: 500; }
+.call-outputs-note { margin: 0 14px 10px; color: #aebac1; font-size: 14px; line-height: 1.45; }
+.call-outputs-note:empty { display: none; }
+.call-output { display: block; width: 100%; text-align: left; background: none; border: 0; color: #e9edef; padding: 14px; font-size: 16px; border-radius: 10px; }
+.call-output.selected { color: #00a884; font-weight: 600; }
+.call-output:active { background: rgba(255,255,255,.08); }
 .msg.call-log .text { color: var(--text-2); }
 .msg.call-log .text::after { width: 64px; }
 

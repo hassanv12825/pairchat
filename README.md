@@ -59,6 +59,9 @@ Tip: add PairChat to your home screen so it opens like an app. iPhone: Share →
 2. Your partner's phone rings with **Accept** and **Decline**. If PairChat is in the background and notifications are on, they get **“📞 Incoming voice call”**.
 3. During the call you can tap **Mute**, or tap the **arrow** (top left) to go back to the chat and keep texting. Tap the green bar to return to the call.
 
+- **Choose where the sound plays:** during a call tap **🔊 Audio** to pick the phone speaker, earpiece, headphones or Bluetooth (for example AirPods). PairChat remembers your choice for the next call.
+  - Works on **iPhone with iOS 18.4 or newer** and on computers.
+  - **Android:** Chrome on Android doesn't let websites choose (an Android limitation). The phone decides: connect headphones or Bluetooth and the sound moves there automatically. The Audio button explains this.
 - Each call shows in the chat, for example *“📞 Voice call · 2:31”* or *“📞 Missed voice call”*.
 - Closing PairChat (or Disconnect) also ends a call.
 - **If a call says it couldn't connect:** some mobile networks block direct phone-to-phone connections. Try again with **both phones on Wi-Fi**.

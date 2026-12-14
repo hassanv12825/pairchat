@@ -35,6 +35,9 @@ export function setup(h) {
   $('btn-call-end').onclick = () => (call?.state === 'incoming' ? decline() : hangUp('end'));
   $('btn-call-accept').onclick = accept;
   $('btn-call-mute').onclick = toggleMute;
+  $('btn-call-out').onclick = openOutputs;
+  $('call-outputs').onclick = (e) => { if (e.target === $('call-outputs')) closeOutputs(); };
+  navigator.mediaDevices?.addEventListener?.('devicechange', () => { if (!$('call-outputs').hidden) openOutputs(); });
   $('btn-call-min').onclick = () => { minimized = true; renderUi(); };
   $('call-bar').onclick = () => { minimized = false; renderUi(); };
   // Phones only allow sound after a tap; get the ringtone player ready on any tap.
@@ -271,6 +274,7 @@ function makePeer(me) {
     const a = $('call-audio');
     a.srcObject = e.streams[0] || new MediaStream([e.track]);
     a.play().catch(() => {});
+    restoreOutput();
   };
   pc.oniceconnectionstatechange = () => onNetwork(me);
   pc.onconnectionstatechange = () => onNetwork(me);
@@ -401,6 +405,7 @@ function setState(me, state) {
   const incoming = state === 'incoming';
   $('btn-call-accept').hidden = !incoming;
   $('btn-call-mute').hidden = incoming;
+  $('btn-call-out').hidden = incoming;
   $('call-end-label').textContent = incoming ? 'Decline' : 'End';
   clearInterval(me.clock);
   if (state === 'active') {
@@ -430,6 +435,7 @@ function renderUi() {
 
 function hideUi() {
   minimized = false;
+  closeOutputs();
   $('call-screen').hidden = true;
   $('call-bar').hidden = true;
   $('btn-call-mute').classList.remove('on');
@@ -442,6 +448,107 @@ function duration(ms) {
   const m = Math.floor((s % 3600) / 60);
   const ss = String(s % 60).padStart(2, '0');
   return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
+}
+
+// ───────────────────────────── sound output (speaker, earpiece, headphones, Bluetooth…) ─────────────────────────────
+// Choosing the output needs the browser's setSinkId: iPhone (iOS 18.4+), computers.
+// Chrome on Android doesn't offer it (an Android limitation), so there we explain instead.
+
+const OUT_KEY = 'pairchat-audio-out';
+const canPickOutput = () => typeof HTMLMediaElement !== 'undefined' && 'setSinkId' in HTMLMediaElement.prototype;
+
+async function listOutputs() {
+  try {
+    return (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audiooutput');
+  } catch {
+    return [];
+  }
+}
+
+function outputName(d, i) {
+  const label = (d.label || '').replace(/^Default\s*-\s*/i, '').trim();
+  if (d.deviceId === 'default' || d.deviceId === '') return label ? `Automatic (${label})` : 'Automatic';
+  return label || `Sound device ${i + 1}`;
+}
+
+function setOutputLabel(name) {
+  $('call-out-label').textContent = name && !/^Automatic/.test(name) ? (name.length > 14 ? name.slice(0, 13) + '…' : name) : 'Audio';
+}
+
+async function openOutputs() {
+  const box = $('call-outputs');
+  const list = $('call-outputs-list');
+  const note = $('call-outputs-note');
+  list.replaceChildren();
+  note.textContent = '';
+  const add = (text, fn, selected) => {
+    const b = document.createElement('button');
+    b.className = 'call-output' + (selected ? ' selected' : '');
+    b.textContent = text;
+    b.onclick = fn;
+    list.append(b);
+  };
+  if (!canPickOutput()) {
+    $('call-outputs-title').textContent = 'Where the sound plays';
+    note.textContent = /Android/i.test(navigator.userAgent)
+      ? 'On Android, the phone decides where call sound plays, and apps opened in the browser can’t change it. To use headphones or a Bluetooth device, connect it and the sound moves there automatically. Use the volume buttons to make it louder.'
+      : /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+        ? 'To choose the speaker, headphones or Bluetooth here, update your iPhone to iOS 18.4 or newer. Until then, the iPhone decides where the sound plays.'
+        : 'This browser can’t choose where the sound plays. It uses your device’s default speaker or headphones.';
+  } else {
+    $('call-outputs-title').textContent = 'Play the call on';
+    const outs = await listOutputs();
+    const current = $('call-audio').sinkId || '';
+    const known = outs.some((d) => d.deviceId === current);
+    outs.forEach((d, i) => {
+      const name = outputName(d, i);
+      const selected = d.deviceId === current || (!known && i === 0);
+      add((selected ? '✓ ' : '') + name, () => chooseOutput(d.deviceId, name), selected);
+    });
+    if (navigator.mediaDevices.selectAudioOutput) {
+      add('Other device…', async () => {
+        try {
+          const d = await navigator.mediaDevices.selectAudioOutput();
+          await chooseOutput(d.deviceId, d.label || 'Sound device');
+        } catch { /* cancelled */ }
+      });
+    }
+    if (outs.length <= 1) note.textContent = 'No other speakers or headphones found. Connect headphones or a Bluetooth device and they’ll appear here.';
+  }
+  add('Close', closeOutputs);
+  box.hidden = false;
+}
+
+function closeOutputs() {
+  $('call-outputs').hidden = true;
+}
+
+async function chooseOutput(deviceId, name) {
+  try {
+    await $('call-audio').setSinkId(deviceId);
+    localStorage.setItem(OUT_KEY, deviceId);
+    setOutputLabel(name);
+    closeOutputs();
+    hooks.toast('🔊 Sound: ' + name);
+  } catch (e) {
+    console.error(e);
+    hooks.toast('Couldn’t switch to that device.');
+  }
+}
+
+/** Use the output chosen last time, if that device is still there. */
+async function restoreOutput() {
+  setOutputLabel(null);
+  if (!canPickOutput()) return;
+  const saved = localStorage.getItem(OUT_KEY);
+  if (!saved) return;
+  const outs = await listOutputs();
+  const i = outs.findIndex((d) => d.deviceId === saved);
+  if (i < 0) return;
+  try {
+    await $('call-audio').setSinkId(saved);
+    setOutputLabel(outputName(outs[i], i));
+  } catch { /* fall back to the default */ }
 }
 
 // ───────────────────────────── ringtones (made on the phone, no sound files) ─────────────────────────────
