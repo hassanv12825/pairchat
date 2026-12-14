@@ -294,7 +294,8 @@ async function handleHello(body) {
     pub = C.b64uDecode(pubStr);
     if (st.peerRaw) {
       if (C.bytesEqual(pub, st.peerRaw)) queueAck('hello'); // partner didn't get our ack yet
-      return; // nobody else can join
+      else await rejectThirdPhone(pub); // only 2 phones per chat
+      return;
     }
     key = await C.deriveChatKey(st.identity.privateKey, pub, st.secret);
     info = JSON.parse(C.utf8.decode(await C.open(key, C.b64uDecode(sealedStr), aadHello(st.topic))));
@@ -307,6 +308,19 @@ async function handleHello(body) {
   toast(`Connected with ${st.peerNick || 'your partner'} 🎉`);
   queueAck('hello');
   await sendNickname();
+}
+
+/** A third phone tried to join a chat that already has two people: tell it "full". */
+async function rejectThirdPhone(pub) {
+  try {
+    // Encrypted with a key only that third phone can work out, so the real partner ignores it.
+    const key = await C.deriveChatKey(st.identity.privateKey, pub, st.secret);
+    const ev = { k: 'full', id: C.randomId(), from: 'A', ts: Date.now() };
+    const sealed = await C.seal(key, C.utf8.encode(JSON.stringify(ev)), aadEvent(st.topic));
+    await R.publish(st.topic, 'pc1.' + C.b64uEncode(sealed));
+  } catch {
+    // It stays stuck "waiting" and still can't read or send anything.
+  }
 }
 
 // ───────────────────────────── events ─────────────────────────────
@@ -344,6 +358,12 @@ async function applyEvent(ev) {
         setStatus(id, 'delivered');
       }
       updateHeader();
+      return;
+    case 'full':
+      if (st.role !== 'B' || !st.outbox.has('hello')) return; // only before we got in
+      await S.del('lastChat');
+      await newCode();
+      toast('That chat is already full (2 people are connected). Ask for a new code.');
       return;
     case 'bye':
     case 'unpair':
