@@ -36,6 +36,7 @@ export function setup(h) {
   $('btn-call-accept').onclick = accept;
   $('btn-call-mute').onclick = toggleMute;
   $('btn-call-out').onclick = openOutputs;
+  setupScreenOff();
   $('call-outputs').onclick = (e) => { if (e.target === $('call-outputs')) closeOutputs(); };
   navigator.mediaDevices?.addEventListener?.('devicechange', () => { if (!$('call-outputs').hidden) openOutputs(); });
   $('btn-call-min').onclick = () => { minimized = true; renderUi(); };
@@ -406,6 +407,7 @@ function setState(me, state) {
   $('btn-call-accept').hidden = !incoming;
   $('btn-call-mute').hidden = incoming;
   $('btn-call-out').hidden = incoming;
+  $('btn-call-dark').hidden = incoming;
   $('call-end-label').textContent = incoming ? 'Decline' : 'End';
   clearInterval(me.clock);
   if (state === 'active') {
@@ -436,6 +438,7 @@ function renderUi() {
 function hideUi() {
   minimized = false;
   closeOutputs();
+  screenOn();
   $('call-screen').hidden = true;
   $('call-bar').hidden = true;
   $('btn-call-mute').classList.remove('on');
@@ -549,6 +552,64 @@ async function restoreOutput() {
     await $('call-audio').setSinkId(saved);
     setOutputLabel(outputName(outs[i], i));
   } catch { /* fall back to the default */ }
+}
+
+// ───────────────────────────── screen off at the ear ─────────────────────────────
+// Browsers don't let web apps use the phone's proximity sensor. Instead:
+//  • "Screen off" makes the screen completely black and ignores touches (slide to unlock).
+//  • If a cheek or ear touches the screen during a call (a big touch, or several at once),
+//    the screen goes black by itself, before that touch can press anything.
+
+const CHEEK_RADIUS = 22; // CSS px; a fingertip is usually well below this
+
+function setupScreenOff() {
+  $('btn-call-dark').onclick = screenOff;
+  $('call-screen').addEventListener('touchstart', (e) => {
+    if (!call || call.state === 'incoming' || !$('call-black').hidden) return;
+    const big = [...e.touches].some((t) => Math.max(t.radiusX || 0, t.radiusY || 0) >= CHEEK_RADIUS);
+    if (e.touches.length >= 2 || big) {
+      e.preventDefault(); // stops that touch from pressing a button
+      e.stopPropagation();
+      screenOff();
+    }
+  }, { capture: true, passive: false });
+
+  const knob = $('call-unlock-knob');
+  const track = $('call-unlock');
+  let startX = null;
+  const max = () => track.clientWidth - knob.offsetWidth - 8;
+  knob.addEventListener('pointerdown', (e) => {
+    startX = e.clientX;
+    knob.setPointerCapture(e.pointerId);
+    knob.style.transition = 'none';
+  });
+  knob.addEventListener('pointermove', (e) => {
+    if (startX === null) return;
+    const x = Math.min(max(), Math.max(0, e.clientX - startX));
+    knob.style.transform = `translateX(${x}px)`;
+  });
+  const release = (e) => {
+    if (startX === null) return;
+    const x = Math.min(max(), Math.max(0, e.clientX - startX));
+    startX = null;
+    knob.style.transition = '';
+    knob.style.transform = '';
+    if (x >= max() * 0.85) screenOn();
+  };
+  knob.addEventListener('pointerup', release);
+  knob.addEventListener('pointercancel', release);
+  // Any touch on the black screen (except the slider) does nothing.
+  $('call-black').addEventListener('click', (e) => e.stopPropagation());
+}
+
+function screenOff() {
+  if (!call) return;
+  closeOutputs();
+  $('call-black').hidden = false;
+}
+
+function screenOn() {
+  $('call-black').hidden = true;
 }
 
 // ───────────────────────────── ringtones (made on the phone, no sound files) ─────────────────────────────

@@ -272,6 +272,25 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; font-
 .call-output { display: block; width: 100%; text-align: left; background: none; border: 0; color: #e9edef; padding: 14px; font-size: 16px; border-radius: 10px; }
 .call-output.selected { color: #00a884; font-weight: 600; }
 .call-output:active { background: rgba(255,255,255,.08); }
+.call-dark {
+  position: absolute; right: 12px; top: calc(16px + var(--safe-top)); background: rgba(255,255,255,.1); color: #e9edef;
+  border: 0; border-radius: 16px; padding: 6px 12px; font-size: 13px;
+}
+.call-black {
+  position: fixed; inset: 0; z-index: 50; background: #000; touch-action: none;
+  display: flex; align-items: flex-end; justify-content: center; padding: 0 24px calc(48px + var(--safe-bottom));
+}
+.call-unlock {
+  position: relative; width: 100%; max-width: 320px; height: 56px; border-radius: 28px; background: #111;
+  display: flex; align-items: center; justify-content: center; color: #444; font-size: 14px; user-select: none;
+}
+.call-unlock-knob {
+  position: absolute; left: 4px; top: 4px; width: 48px; height: 48px; border-radius: 50%; background: #2a2a2a; color: #777;
+  display: flex; align-items: center; justify-content: center; font-size: 20px; touch-action: none; cursor: grab;
+  transition: transform .2s;
+}
+.call-unlock span { padding-left: 40px; }
+.call-screen:has(.call-black:not([hidden])) ~ .toast { display: none; } /* keep the black screen black */
 .msg.call-log .text { color: var(--text-2); }
 .msg.call-log .text::after { width: 64px; }
 

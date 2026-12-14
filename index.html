@@ -140,6 +140,7 @@
     <button id="btn-call-min" class="icon-btn call-min" aria-label="Back to chat">
       <svg viewBox="0 0 24 24" width="26" height="26"><path fill="currentColor" d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z"/></svg>
     </button>
+    <button id="btn-call-dark" class="call-dark" aria-label="Turn the screen off">Screen off</button>
     <div class="call-top">
       <div class="call-e2e">🔒 End-to-end encrypted</div>
       <div class="call-avatar">👤</div>
@@ -169,6 +170,12 @@
         <h3 id="call-outputs-title">Play the call on</h3>
         <p id="call-outputs-note" class="call-outputs-note"></p>
         <div id="call-outputs-list"></div>
+      </div>
+    </div>
+    <div id="call-black" class="call-black" hidden>
+      <div id="call-unlock" class="call-unlock">
+        <div id="call-unlock-knob" class="call-unlock-knob">→</div>
+        <span>Slide to turn the screen on</span>
       </div>
     </div>
     <audio id="call-audio" autoplay playsinline></audio>

@@ -62,6 +62,10 @@ Tip: add PairChat to your home screen so it opens like an app. iPhone: Share →
 - **Choose where the sound plays:** during a call tap **🔊 Audio** to pick the phone speaker, earpiece, headphones or Bluetooth (for example AirPods). PairChat remembers your choice for the next call.
   - Works on **iPhone with iOS 18.4 or newer** and on computers.
   - **Android:** Chrome on Android doesn't let websites choose (an Android limitation). The phone decides: connect headphones or Bluetooth and the sound moves there automatically. The Audio button explains this.
+- **Screen at your ear:** web apps aren't allowed to use the phone's proximity sensor (no phone browser offers it), so PairChat does the next best thing:
+  - Tap **Screen off** (top right during a call) to make the screen completely black. Touches are ignored, so your ear can't press buttons. **Slide the arrow** at the bottom to turn it back on.
+  - If your cheek or ear touches the screen during a call, it turns black **by itself**, before anything gets pressed.
+  - The screen stays lit underneath (just black) so the call keeps running; on most modern phones a black screen uses almost no battery.
 - Each call shows in the chat, for example *“📞 Voice call · 2:31”* or *“📞 Missed voice call”*.
 - Closing PairChat (or Disconnect) also ends a call.
 - **If a call says it couldn't connect:** some mobile networks block direct phone-to-phone connections. Try again with **both phones on Wi-Fi**.
