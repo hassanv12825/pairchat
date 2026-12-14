@@ -225,6 +225,44 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; font-
 .notify-on { background: var(--accent); color: #fff; border: 0; border-radius: 16px; padding: 7px 14px; font-weight: 600; font-size: 13.5px; }
 .notify-close { background: none; border: 0; color: var(--muted); font-size: 16px; padding: 6px; }
 
+/* ---------- voice call ---------- */
+.icon-btn:disabled { opacity: .4; cursor: default; }
+.call-screen {
+  position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; justify-content: space-between;
+  background: linear-gradient(#1f2c34, #0b141a); color: #e9edef; text-align: center;
+  padding: calc(28px + var(--safe-top)) 20px calc(40px + var(--safe-bottom));
+}
+.call-e2e { font-size: 13px; color: #8696a0; margin-bottom: 36px; }
+.call-avatar {
+  width: 120px; height: 120px; margin: 0 auto 18px; border-radius: 50%; background: #374248;
+  display: flex; align-items: center; justify-content: center; font-size: 64px;
+}
+.call-screen[data-state="incoming"] .call-avatar,
+.call-screen[data-state="ringing"] .call-avatar { animation: call-pulse 1.6s ease-out infinite; }
+@keyframes call-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(0,168,132,.55); }
+  100% { box-shadow: 0 0 0 28px rgba(0,168,132,0); }
+}
+.call-name { font-size: 26px; font-weight: 500; }
+.call-status { margin-top: 8px; font-size: 16px; color: #aebac1; font-variant-numeric: tabular-nums; }
+.call-actions { display: flex; justify-content: center; gap: 56px; }
+.call-btn { background: none; border: 0; color: #e9edef; display: flex; flex-direction: column; align-items: center; gap: 8px; font-size: 14px; }
+.call-btn .round {
+  width: 64px; height: 64px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  background: #374248; color: #fff;
+}
+.call-btn.end .round { background: #ea0038; }
+.call-btn.accept .round { background: #00a884; }
+.call-btn.mute.on .round { background: #e9edef; color: #111b21; }
+.call-btn:active .round { filter: brightness(.85); }
+.call-min { position: absolute; left: 10px; top: calc(14px + var(--safe-top)); color: #e9edef; }
+.call-bar {
+  border: 0; width: 100%; padding: 9px 12px; background: #00a884; color: #fff; font-size: 14px; font-weight: 500;
+  font-variant-numeric: tabular-nums; flex-shrink: 0;
+}
+.msg.call-log .text { color: var(--text-2); }
+.msg.call-log .text::after { width: 64px; }
+
 /* ---------- dark mode ----------
    Follows the phone's setting automatically ("Auto"), or can be forced in the menu.
    Sent bubbles stay green and received bubbles stay grey, just darker. */

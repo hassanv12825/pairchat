@@ -53,6 +53,17 @@ Tip: add PairChat to your home screen so it opens like an app. iPhone: Share →
 - Your partner's phone sends the notification only if you haven't seen the message within a few seconds, and at most once a minute.
 - **Closing** PairChat still ends the chat. Notifications are for when it's in the background.
 
+## Voice calls 📞
+
+1. In the chat, tap the **phone icon** at the top. The first time, allow PairChat to use the **microphone**.
+2. Your partner's phone rings with **Accept** and **Decline**. If PairChat is in the background and notifications are on, they get **“📞 Incoming voice call”**.
+3. During the call you can tap **Mute**, or tap the **arrow** (top left) to go back to the chat and keep texting. Tap the green bar to return to the call.
+
+- Each call shows in the chat, for example *“📞 Voice call · 2:31”* or *“📞 Missed voice call”*.
+- Closing PairChat (or Disconnect) also ends a call.
+- **If a call says it couldn't connect:** some mobile networks block direct phone-to-phone connections. Try again with **both phones on Wi-Fi**.
+- During a call the two phones connect **directly**, so each phone can see the other's internet (IP) address. This is normal for calls.
+
 ## Good to know
 
 - Messages sent while your partner is briefly in another app arrive when they come back. One grey tick = sent, two blue ticks = arrived.
@@ -64,6 +75,7 @@ Tip: add PairChat to your home screen so it opens like an app. iPhone: Share →
 - When pairing, each phone makes its own secret key, and that key never leaves the phone. The phones combine their keys with a secret from the invite to get a shared **AES-256** key. The relay never sees it.
 - The relay (ntfy.sh) only sees random-looking scrambled data at an unguessable address. It can't see text, pictures, or even which message is a picture.
 - **Two phones maximum.** A code works only for the first phone that joins. If a third phone uses the same code or link while two are connected, it's told *“That chat is already full”* and can't read or send anything.
+- **Calls are end-to-end encrypted too.** The sound goes straight from phone to phone and is always encrypted (WebRTC's DTLS-SRTP). To start a call, the phones swap the fingerprints of their call encryption keys **inside the same AES-256 encrypted chat channel**, so nobody in between can listen in or pretend to be your partner. The free helper servers that let phones find each other (STUN) only learn your internet address. They never handle the sound.
 - All encryption uses the phone browser's built-in Web Crypto. There are no extra libraries.
 
 ### Files
@@ -74,8 +86,9 @@ js/app.js                   the app (chat, pictures, delete, clear, pairing, res
 js/crypto.js                end-to-end encryption
 js/relay.js                 talks to the relay (only encrypted data)
 js/push.js                  turns notifications on/off
+js/call.js                  voice calls
 js/theme.js                 dark mode
 js/store.js                 phone storage (only what's needed to say goodbye)
-js/config.js                relay address (no need to change)
+js/config.js                relay + call-helper addresses (no need to change)
 sw.js, manifest.webmanifest, icons/   lets it install like an app
 ```

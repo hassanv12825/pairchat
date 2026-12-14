@@ -1,9 +1,9 @@
 // Service worker: lets PairChat be installed on the home screen, open without network,
 // and show notifications. Only the app's own files are cached. Chat data never passes through here.
-const CACHE = 'pairchat-v7';
+const CACHE = 'pairchat-v8';
 const FILES = [
   './', './index.html', './css/style.css', './manifest.webmanifest',
-  './js/app.js', './js/crypto.js', './js/store.js', './js/relay.js', './js/push.js', './js/theme.js', './js/config.js',
+  './js/app.js', './js/crypto.js', './js/store.js', './js/relay.js', './js/push.js', './js/call.js', './js/theme.js', './js/config.js',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',
 ];
 
@@ -49,6 +49,7 @@ async function showPushNotification(event) {
   let title = 'PairChat';
   let body = '💬 New message';
   let data = {};
+  let tag = 'pairchat';
   try { data = event.data ? event.data.json() : {}; } catch { /* ignore */ }
 
   if (data.event === 'subscription_expiring') {
@@ -58,13 +59,14 @@ async function showPushNotification(event) {
     if (typeof ping === 'string' && ping.startsWith('pc1n.')) {
       const info = await decryptPing(ping.slice(5));
       if (info) {
-        body = info.kind === 'image' ? '📷 Photo' : '💬 New message';
+        if (info.kind === 'call') { body = '📞 Incoming voice call'; tag = 'pairchat-call'; }
+        else body = info.kind === 'image' ? '📷 Photo' : '💬 New message';
       }
     }
   }
   // Always show something: phones stop delivering to apps that receive pushes silently.
   await self.registration.showNotification(title, {
-    body, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', tag: 'pairchat', renotify: true,
+    body, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', tag, renotify: true,
   });
 }
 

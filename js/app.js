@@ -2,6 +2,7 @@ import * as C from './crypto.js';
 import * as S from './store.js';
 import * as R from './relay.js';
 import * as P from './push.js';
+import * as Call from './call.js';
 
 // PairChat keeps the conversation ONLY in memory. Nothing about it is written to the phone.
 // When either person closes the app, the conversation is gone on both phones and
@@ -121,6 +122,7 @@ const isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.p
 /** Ends whatever session is running (no goodbye) and clears it from memory. */
 function dropSession() {
   st.ended = true;
+  Call.reset(); // a call can't outlive its chat
   st.sub?.close();
   clearTimeout(st.ackTimer);
   clearTimeout(st.flushTimer);
@@ -348,6 +350,13 @@ async function applyEvent(ev) {
       queueAck(ev.id);
       st.peerNotify = !!ev.notify;
       return;
+    case 'call':
+    case 'ringing':
+    case 'answer':
+    case 'ice':
+    case 'hangup':
+      await Call.handle(ev);
+      return;
     case 'full':
       if (st.role !== 'B' || !st.outbox.has('hello')) return; // only before we got in
       await S.del('lastChat');
@@ -502,7 +511,7 @@ function schedulePing(kind) {
 
 async function sendPing(s, kind) {
   if (s !== st || s.ended || !s.peerNotify || !s.peerNotifyTopic) return;
-  if (!s.messages.some((m) => m.mine && m.status !== 'delivered')) return;
+  if (!s.messages.some((m) => m.mine && m.type !== 'call' && m.status !== 'delivered')) return;
   if (Date.now() - s.lastPing < PING_GAP) return;
   s.lastPing = Date.now();
   try {
@@ -512,6 +521,35 @@ async function sendPing(s, kind) {
   } catch {
     // Not critical: the message itself is still waiting for them.
   }
+}
+
+/** Incoming call: wake the partner's phone right away (once per call). */
+async function pingCall() {
+  const s = st;
+  if (s.ended || !s.peerNotify || !s.peerNotifyTopic) return;
+  try {
+    const sealed = await C.seal(s.chatKey, C.utf8.encode(JSON.stringify({ kind: 'call' })), aadNotify(s.topic));
+    await R.publish(s.peerNotifyTopic, 'pc1n.' + C.b64uEncode(sealed));
+  } catch {
+    // The call still rings if their app is open.
+  }
+}
+
+// ───────────────────────────── voice calls ─────────────────────────────
+
+/** Call set-up messages go through the same end-to-end encrypted channel as chat messages. */
+async function sendCallEvent(ev) {
+  const s = st;
+  if (!s.chatKey || s.ended) throw new Error('Not connected');
+  const item = await sealEvent({ ...ev, id: C.randomId(), from: s.role, ts: Date.now() });
+  if (s !== st) throw new Error('Chat ended');
+  await transmit(item);
+}
+
+function startCall() {
+  if (Call.inCall()) { Call.showScreen(); return; }
+  if (!st.chatKey || st.outbox.has('hello')) { toast('Wait until your partner is connected.'); return; }
+  Call.start();
 }
 
 // ───────────────────────────── chat screen ─────────────────────────────
@@ -533,6 +571,7 @@ function updateHeader() {
   else if (waitingForPartner) status = 'Waiting for your partner to connect…';
   else status = st.verified ? '✅ Verified · end-to-end encrypted' : '🔒 End-to-end encrypted · tap to verify';
   $('peer-status').textContent = status;
+  $('btn-call').disabled = waitingForPartner;
   document.title = `${name} · PairChat`;
 }
 
@@ -618,7 +657,13 @@ function render() {
     el.dataset.id = m.id;
     lastMine = m.mine;
 
-    if (m.type === 'text') {
+    if (m.type === 'call') {
+      el.classList.add('call-log');
+      const t = document.createElement('span');
+      t.className = 'text';
+      t.textContent = m.text;
+      el.append(t);
+    } else if (m.type === 'text') {
       const t = document.createElement('span');
       t.className = 'text';
       appendLinkified(t, m.text);
@@ -636,7 +681,7 @@ function render() {
     const meta = document.createElement('span');
     meta.className = 'meta';
     meta.textContent = date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
-    if (m.mine) {
+    if (m.mine && m.type !== 'call') {
       const icon = { pending: ICON_CLOCK, sent: ICON_SENT, delivered: ICON_DELIVERED }[m.status] || ICON_CLOCK;
       meta.insertAdjacentHTML('beforeend', icon);
     }
@@ -790,7 +835,7 @@ async function disconnect() {
 
 function openActions(id) {
   const m = st.messages.find((x) => x.id === id);
-  if (!m || !$('sheet-backdrop').hidden) return;
+  if (!m || m.type === 'call' || !$('sheet-backdrop').hidden) return;
   const bubble = document.querySelector(`.msg[data-id="${CSS.escape(id)}"]`);
   bubble?.classList.add('selected');
 
@@ -932,6 +977,15 @@ function wireUi() {
   $('btn-share').onclick = shareInvite;
   $('btn-copy').onclick = () => copyText(inviteLink(), 'Link copied. Paste it in a message to your partner.');
 
+  Call.setup({
+    send: sendCallEvent,
+    role: () => st.role,
+    toast,
+    log: ({ mine, text }) => addMessage({ id: C.randomId(), mine, ts: Date.now(), type: 'call', text }),
+    notify: pingCall,
+    local: (text) => P.showLocal('PairChat', text).catch(() => {}),
+  });
+  $('btn-call').onclick = startCall;
   $('btn-menu').onclick = () => { $('menu-backdrop').hidden = false; };
   $('btn-peer').onclick = showVerify;
   $('menu-backdrop').onclick = (e) => {
