@@ -6,7 +6,8 @@ A private messenger for **two phones only**. Every message and picture is **end-
 - 🖼️ Send pictures (encrypted, with location data removed)
 - 🏷️ Each phone picks its own nickname
 - 🗑️ Press and hold your message → **Delete for everyone**
-- 🧹 History stays on both phones until one of you taps **Clear chat**
+- 💨 **Nothing is kept:** when either of you closes the app, the conversation is erased on both phones and each phone gets a new chat code
+- 🧹 **Clear chat** erases the messages on both phones while you stay connected
 - ✔ One grey tick = sent, two blue ticks = arrived on your partner's phone
 - ✨ **No accounts and nothing to configure**
 
@@ -22,29 +23,31 @@ A private messenger for **two phones only**. Every message and picture is **end-
 
 ## Start chatting
 
-**Phone 1**
-1. Open your app link.
-2. Add it to the home screen. iPhone: Share button → **Add to Home Screen**. Android: menu ⋮ → **Add to Home screen**. Then open PairChat from the new icon.
-3. Type your nickname → **Create a new chat** → **Share invite**, and send it to the other phone (SMS, WhatsApp, e-mail…).
+1. Open your app link and type a nickname. You immediately get **your chat code**.
+2. Tap **Share my code** and send it to your partner (SMS, WhatsApp, e-mail…).
+3. Your partner opens the link, types a nickname and taps **Join chat**. Or they open PairChat, paste your code under *“Got a code from your partner?”* and tap **Join partner’s chat**.
+4. You're connected. Chat away. 🎉
 
-**Phone 2**
-1. Open the invite link.
-   - Android: type a nickname → **Join chat**. Then add it to the home screen from the menu.
-   - iPhone: first add it to the Home Screen (Share → **Add to Home Screen**), open PairChat from the icon, then paste the invite and tap **Join chat**.
+**Optional, but recommended:** tap your partner's name at the top. If the **safety code** is the same on both phones, your chat is 100% private.
 
-That's it. Once Phone 1 opens the app again, you're connected.
-
-**Optional, but recommended:** tap your partner's name at the top. Both phones show a **safety code**. If the numbers are the same on both phones, your chat is 100% private.
+Tip: add PairChat to your home screen so it opens like an app. iPhone: Share → **Add to Home Screen**. Android: menu ⋮ → **Add to Home screen**.
 
 ---
 
+## How "nothing is kept" works
+
+- Messages and pictures exist **only while the app is open**. Nothing is written to the phone's storage. Only your nickname is remembered.
+- **When either of you closes PairChat**, the other phone is told right away. Its conversation is erased, it shows *“… left. The conversation was erased.”*, and it shows a new code. To chat again, send each other the new code.
+- **Switching to another app for a moment** (for example to send the code) does **not** end the chat.
+- **If the phone closes PairChat silently** (phones sometimes do this to apps left in the background), the goodbye is sent the next time that phone opens PairChat. Until then the other phone may still show the chat, but nothing more can reach the phone that's gone.
+- **Disconnect:** menu ⋮ → **Disconnect & erase chat** ends it on purpose, the same way.
+
 ## Good to know
 
-- **Messages wait 12 hours, pictures 3 hours.** The free relay (ntfy.sh) only keeps them that long. If the other phone doesn't open PairChat in time, your phone **sends them again automatically** the next time you open the app. Messages that haven't arrived yet show one grey tick.
-- **No notifications.** Open the app to see new messages.
-- **The history lives on the phones themselves.** If you delete the app, or clear the browser's data, that phone's chat history and keys are gone. To start again, use menu ⋮ → **Unpair & delete everything** and send a new invite.
-- **Daily limit:** the free relay allows about 250 messages per day per internet connection. That's plenty for two people, but two phones on the same Wi-Fi share it.
-- **Delete for everyone** and **Clear chat** also reach the other phone through the relay. If that phone is offline for a long time, it happens the next time both of you are back in the app.
+- **No notifications.** Keep the app open while you chat.
+- Messages sent while your partner is briefly in another app arrive when they come back. One grey tick = sent, two blue ticks = arrived.
+- The free relay (ntfy.sh) allows about 250 messages per day per internet connection.
+- The relay may hold the scrambled messages for up to 12 hours (pictures 3 hours). Without the keys, which are erased when the chat ends, nobody can ever unscramble them.
 
 ## How the privacy works (for the curious)
 
@@ -60,7 +63,7 @@ index.html, css/style.css   the screens and WhatsApp-like look
 js/app.js                   the app (chat, pictures, delete, clear, pairing, resending)
 js/crypto.js                end-to-end encryption
 js/relay.js                 talks to the relay (only encrypted data)
-js/store.js                 history and keys stored on the phone
+js/store.js                 remembers only your nickname
 js/config.js                relay address (no need to change)
 sw.js, manifest.webmanifest, icons/   lets it install like an app
 ```

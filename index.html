@@ -33,46 +33,45 @@
     </div>
   </section>
 
-  <!-- First start: nickname + create / join -->
+  <!-- First start: nickname -->
   <section id="screen-setup" class="screen center" hidden>
     <div class="card">
       <div class="logo"><img src="icons/icon-192.png" alt=""></div>
       <h1>PairChat</h1>
-      <p class="muted">Private, end-to-end encrypted chat for exactly two phones.</p>
+      <p class="muted">Private, end-to-end encrypted chat for two phones. Nothing is kept: when either of you closes the app, the conversation is erased.</p>
 
       <label class="field">
         <span>Your nickname</span>
         <input id="setup-nick" maxlength="30" autocomplete="off" placeholder="e.g. Sam">
       </label>
 
-      <button id="btn-create" class="btn primary">Create a new chat</button>
-
-      <div class="divider"><span>or join your partner</span></div>
-
-      <label class="field">
-        <span>Invite code or link</span>
-        <input id="setup-code" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste the code you received">
-      </label>
-      <button id="btn-join" class="btn">Join chat</button>
+      <button id="btn-continue" class="btn primary">Continue</button>
 
       <p class="hint" id="install-hint"></p>
     </div>
   </section>
 
-  <!-- Waiting for the second phone -->
+  <!-- Your code + join partner -->
   <section id="screen-waiting" class="screen center" hidden>
     <div class="card">
-      <div class="logo">📨</div>
-      <h1>Invite your partner</h1>
-      <p class="muted">Tap “Share invite” and send it to the other phone (by SMS, WhatsApp, e-mail…). The other phone opens the link, types a nickname and taps “Join chat”. Then the chat is locked to these two phones.</p>
+      <h1>Your chat code</h1>
+      <p class="muted">Send this to your partner. A new code is made every time a chat ends.</p>
       <div class="invite-box">
         <code id="invite-code"></code>
       </div>
-      <button id="btn-share" class="btn primary">Share invite</button>
-      <button id="btn-copy" class="btn">Copy invite link</button>
-      <p class="hint">iPhone partner: open the link in Safari, tap Share → “Add to Home Screen”, open PairChat from the Home Screen and paste the invite there.</p>
-      <div class="waiting-row"><div class="spinner small"></div><span>Waiting for the other phone…</span></div>
-      <button id="btn-cancel-invite" class="btn danger-text">Cancel and delete this chat</button>
+      <button id="btn-share" class="btn primary">Share my code</button>
+      <button id="btn-copy" class="btn">Copy my code</button>
+      <div class="waiting-row"><div class="spinner small"></div><span>Waiting for your partner…</span></div>
+
+      <div class="divider"><span>or</span></div>
+
+      <label class="field">
+        <span>Got a code from your partner? Paste it here</span>
+        <input id="setup-code" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste your partner’s code or link">
+      </label>
+      <button id="btn-join" class="btn">Join partner’s chat</button>
+
+      <p class="hint">You are <b id="me-name"></b> · <button id="btn-rename" class="link-btn">change nickname</button></p>
     </div>
   </section>
 
@@ -90,7 +89,7 @@
     </header>
 
     <main id="messages" class="messages">
-      <div class="e2e-note">🔒 Messages and pictures are end-to-end encrypted. No one outside of this chat, not even the server, can read them.</div>
+      <div class="e2e-note">🔒 Messages and pictures are end-to-end encrypted. Nothing is saved: when either of you closes PairChat, this conversation is erased from both phones.</div>
       <div id="msg-list"></div>
     </main>
 
@@ -112,7 +111,7 @@
       <button data-action="verify">Verify safety code</button>
       <button data-action="nick">Change my nickname</button>
       <button data-action="clear">Clear chat (for both phones)</button>
-      <button data-action="unpair" class="danger-text">Unpair &amp; delete everything</button>
+      <button data-action="unpair" class="danger-text">Disconnect &amp; erase chat</button>
     </div>
   </div>
 

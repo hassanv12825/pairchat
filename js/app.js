@@ -2,35 +2,46 @@ import * as C from './crypto.js';
 import * as S from './store.js';
 import * as R from './relay.js';
 
+// PairChat keeps the conversation ONLY in memory. Nothing is written to the phone except the
+// nickname. When either person closes the app, the conversation is gone on both phones and
+// each phone gets a brand-new chat code.
+//
+// How the other phone learns that you left:
+//  1. When the app closes normally, it sends an encrypted "bye" right away.
+//  2. If the phone killed the app silently (common on phones), it couldn't say goodbye.
+//     So the next time PairChat starts, it sends the "bye" first. For that one purpose it
+//     remembers the old chat's address and key, and forgets them right after.
+
 const $ = (id) => document.getElementById(id);
 const SCREENS = ['loading', 'error', 'setup', 'waiting', 'chat'];
 const HOUR = 3600_000;
 const MAX_IMAGE_BYTES = 500_000;
-// The relay keeps text for 12 h and pictures for 3 h. Anything the other phone hasn't
-// confirmed by then is sent again (when this phone opens PairChat).
-const RESEND_TEXT_AFTER = 11 * HOUR;
-const RESEND_FILE_AFTER = 2.5 * HOUR;
-
-const st = {
-  role: null,            // 'A' = created the chat, 'B' = joined it
-  secret: null, topic: null, identity: null, peerRaw: null, chatKey: null,
-  myNick: '', peerNick: '', peerNickTs: 0, verified: false, clearedAt: 0,
-  messages: [],          // history (sorted by time)
-  urls: new Map(),       // message id -> picture object URL
-  tombstones: new Set(), // ids of deleted messages (so a late copy is ignored)
-  seen: new Set(), seenList: [], lastTime: 0,
-  acked: new Set(), pendingAcks: new Set(), ackTimer: null,
-  sub: null, online: false, queue: Promise.resolve(),
-  flushing: false, flushAgain: false, flushTimer: null, waitingForPartner: false,
-  hiddenAt: 0, stick: true,
-};
+const RESEND_TEXT_AFTER = 11 * HOUR;  // relay keeps text 12 h
+const RESEND_FILE_AFTER = 2.5 * HOUR; // relay keeps files 3 h
 
 const ICON_CLOCK = '<svg class="tick pending" viewBox="0 0 16 16"><path fill="currentColor" d="M8 1.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zm0 1.4a5.1 5.1 0 1 1 0 10.2A5.1 5.1 0 0 1 8 2.9zM7.3 4.5v4l3.2 1.9.7-1.1-2.5-1.5V4.5z"/></svg>';
 const ICON_SENT = '<svg class="tick" viewBox="0 0 14 11"><path fill="none" stroke="currentColor" stroke-width="1.7" d="M1.5 6l3.5 3.5L12.5 2"/></svg>';
 const ICON_DELIVERED = '<svg class="tick delivered" viewBox="0 0 20 11"><path fill="none" stroke="currentColor" stroke-width="1.7" d="M1 6l3.5 3.5L11 2M8.2 8.7l.8.8L16.5 2"/></svg>';
 
-const aadEvent = () => `pairchat|v2|event|${st.topic}`;
-const aadHello = () => `pairchat|v2|hello|${st.topic}`;
+let myNick = '';
+let pendingInvite = null; // invite from a link, used after the nickname is entered
+let hiddenAt = 0;
+let st = freshSession();
+
+function freshSession() {
+  return {
+    role: null,            // 'A' = made the code, 'B' = joined with the partner's code
+    secret: null, topic: null, identity: null, peerRaw: null, chatKey: null,
+    peerNick: '', peerNickTs: 0, verified: false, clearedAt: 0,
+    messages: [], urls: new Map(), outbox: new Map(), tombstones: new Set(),
+    seen: new Set(), lastTime: 0, acked: new Set(), pendingAcks: new Set(), ackTimer: null,
+    sub: null, online: false, queue: Promise.resolve(),
+    flushing: false, flushAgain: false, flushTimer: null, stick: true, ended: false,
+  };
+}
+
+const aadEvent = (topic) => `pairchat|v2|event|${topic}`;
+const aadHello = (topic) => `pairchat|v2|hello|${topic}`;
 
 // ───────────────────────────── start-up ─────────────────────────────
 
@@ -40,29 +51,40 @@ init().catch((e) => { console.error(e); fatal('PairChat could not start: ' + (e.
 async function init() {
   show('loading');
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-  navigator.storage?.persist?.().catch(() => {});
 
-  const keys = ['nickname', 'role', 'secret', 'identity', 'peerRaw', 'chatKey', 'peerNick', 'peerNickTs',
-    'verified', 'clearedAt', 'lastTime', 'seen', 'tombstones'];
-  const v = Object.fromEntries(await Promise.all(keys.map(async (k) => [k, await S.get(k)])));
-  Object.assign(st, {
-    myNick: v.nickname || '', role: v.role || null, secret: v.secret || null, identity: v.identity || null,
-    peerRaw: v.peerRaw || null, chatKey: v.chatKey || null, peerNick: v.peerNick || '',
-    peerNickTs: v.peerNickTs || 0, verified: !!v.verified, clearedAt: v.clearedAt || 0, lastTime: v.lastTime || 0,
-    seenList: v.seen || [], tombstones: new Set(v.tombstones || []),
-  });
-  st.seen = new Set(st.seenList);
+  // Remove anything an older version of PairChat saved (it used to keep history).
+  await S.clearStore('messages');
+  await S.clearStore('outbox');
+  await S.del('role', 'secret', 'identity', 'peerRaw', 'chatKey', 'peerNick', 'peerNickTs', 'verified',
+    'clearedAt', 'lastTime', 'seen', 'tombstones');
 
-  const invite = parseInvite(location.hash.slice(1));
+  await sayGoodbyeToLastChat();
+
+  myNick = (await S.get('nickname')) || '';
+  pendingInvite = parseInvite(location.hash.slice(1));
   if (location.hash) history.replaceState(null, '', location.pathname + location.search);
 
-  if (!st.role) return showSetup(invite);
-  if (invite && C.b64uEncode(invite.secret) !== C.b64uEncode(st.secret)) {
-    toast('This phone is already paired. Unpair first to join a different chat.');
+  if (!myNick) return showSetup();
+  if (pendingInvite) return joinChat(pendingInvite);
+  await newCode();
+}
+
+/** If the app was closed without saying goodbye, tell the old partner now. */
+async function sayGoodbyeToLastChat() {
+  const last = await S.get('lastChat');
+  if (!last) return;
+  try {
+    await R.publish(last.topic, await byeBody(last));
+  } catch {
+    // Offline: the partner's chat ends anyway when they close their app.
   }
-  st.topic = await C.topicFor(st.secret);
-  if (st.chatKey) await enterChat(); else showWaiting();
-  startRelay();
+  await S.del('lastChat');
+}
+
+async function byeBody({ topic, chatKey, role }) {
+  const ev = { k: 'bye', id: C.randomId(), from: role, ts: Date.now() };
+  const sealed = await C.seal(chatKey, C.utf8.encode(JSON.stringify(ev)), aadEvent(topic));
+  return 'pc1.' + C.b64uEncode(sealed);
 }
 
 function show(name) {
@@ -74,9 +96,9 @@ function fatal(message) {
   show('error');
 }
 
-// ───────────────────────────── setup / pairing ─────────────────────────────
+// ───────────────────────────── nickname / codes / joining ─────────────────────────────
 
-/** Invite = base64url(secret[32] + partner public key[65]); accepts a code or a full link. */
+/** Code = base64url(secret[32] + public key[65]); accepts a code or a full link. */
 function parseInvite(text) {
   if (!text) return null;
   const m = text.trim().match(/(?:join=)?([A-Za-z0-9_-]{125,135})/);
@@ -93,97 +115,87 @@ function parseInvite(text) {
 const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
-function showSetup(invite) {
-  $('setup-nick').value = st.myNick;
-  $('setup-code').value = invite ? invite.code : '';
+function showSetup() {
+  $('setup-nick').value = myNick;
+  $('btn-continue').textContent = pendingInvite ? 'Join chat' : 'Continue';
   let hint = '';
   if (!isStandalone()) {
     hint = isIOS()
-      ? 'Tip for iPhone: first tap Share → “Add to Home Screen”, then open PairChat from your Home Screen and continue there.'
+      ? 'Tip for iPhone: tap Share → “Add to Home Screen”, then open PairChat from your Home Screen.'
       : 'Tip: open the browser menu ⋮ → “Add to Home screen” to get PairChat as an app icon.';
   }
   $('install-hint').textContent = hint;
   show('setup');
 }
 
-function readNick() {
-  const input = $('setup-nick');
-  const n = input.value.trim().replace(/\s+/g, ' ').slice(0, 30);
-  if (!n) { toast('Please type a nickname first'); input.focus(); return null; }
-  return n;
+async function saveNickFromSetup() {
+  const n = $('setup-nick').value.trim().replace(/\s+/g, ' ').slice(0, 30);
+  if (!n) { toast('Please type a nickname first'); $('setup-nick').focus(); return; }
+  myNick = n;
+  await S.set('nickname', n);
+  if (pendingInvite) await joinChat(pendingInvite); else await newCode();
 }
 
-async function busy(fn) {
-  const buttons = [$('btn-create'), $('btn-join')];
-  buttons.forEach((b) => { b.disabled = true; });
+/** Ends whatever session is running (no goodbye) and clears it from memory. */
+function dropSession() {
+  st.ended = true;
+  st.sub?.close();
+  clearTimeout(st.ackTimer);
+  clearTimeout(st.flushTimer);
+  for (const url of st.urls.values()) URL.revokeObjectURL(url);
+  st = freshSession();
+  $('msg-list').replaceChildren();
+}
+
+/** Make a brand-new chat code and wait for the partner. */
+async function newCode() {
+  dropSession();
+  const secret = C.randomBytes(32);
+  Object.assign(st, { role: 'A', secret, identity: await C.generateIdentity(), topic: await C.topicFor(secret) });
+  $('invite-code').textContent = inviteCode();
+  $('me-name').textContent = myNick;
+  $('setup-code').value = '';
+  show('waiting');
+  startRelay();
+}
+
+async function joinChat(invite) {
+  pendingInvite = null;
+  if (!invite) { toast('That code doesn’t look right. Copy it again completely.'); return; }
+  if (st.role === 'A' && C.bytesEqual(invite.secret, st.secret)) { toast('That’s your own code. Send it to your partner.'); return; }
   try {
-    await fn();
-  } catch (e) {
-    console.error(e);
-    toast('Something went wrong: ' + (e.message || e));
-  } finally {
-    buttons.forEach((b) => { b.disabled = false; });
-  }
-}
-
-async function createChat() {
-  const nick = readNick();
-  if (!nick) return;
-  await busy(async () => {
-    const secret = C.randomBytes(32);
-    const identity = await C.generateIdentity();
-    Object.assign(st, { role: 'A', secret, identity, myNick: nick, topic: await C.topicFor(secret) });
-    await saveKv({ nickname: nick, role: 'A', secret, identity });
-    showWaiting();
-    startRelay();
-  });
-}
-
-async function joinChat() {
-  const nick = readNick();
-  if (!nick) return;
-  const invite = parseInvite($('setup-code').value);
-  if (!invite) { toast('That invite code doesn’t look right. Copy it again completely.'); return; }
-  await busy(async () => {
     const identity = await C.generateIdentity();
     const chatKey = await C.deriveChatKey(identity.privateKey, invite.pub, invite.secret);
-    Object.assign(st, {
-      role: 'B', secret: invite.secret, identity, peerRaw: invite.pub, chatKey, myNick: nick,
-      topic: await C.topicFor(invite.secret),
-    });
-    // "Hello": my public key + my nickname (encrypted). Only the holder of the invite can read it.
-    const sealed = await C.seal(chatKey, C.utf8.encode(JSON.stringify({ nick, ts: Date.now() })), aadHello());
+    const topic = await C.topicFor(invite.secret);
+    dropSession();
+    Object.assign(st, { role: 'B', secret: invite.secret, identity, peerRaw: invite.pub, chatKey, topic });
+    // "Hello": my public key + nickname (encrypted). Only the holder of the code can read it.
+    const sealed = await C.seal(chatKey, C.utf8.encode(JSON.stringify({ nick: myNick, ts: Date.now() })), aadHello(topic));
     const body = 'pc1h.' + C.b64uEncode(identity.publicRaw) + '.' + C.b64uEncode(sealed);
-    await S.put('outbox', { id: 'hello', kind: 'hello', body, ts: 0, sentAt: 0 });
-    await saveKv({ nickname: nick, role: 'B', secret: invite.secret, identity, peerRaw: invite.pub, chatKey });
-    await enterChat();
+    st.outbox.set('hello', { id: 'hello', kind: 'hello', body, ts: 0, sentAt: 0 });
+    await rememberForGoodbye();
+    enterChat();
     startRelay();
-  });
-}
-
-function saveKv(obj) {
-  return Promise.all(Object.entries(obj).map(([k, val]) => S.set(k, val)));
+  } catch (e) {
+    console.error(e);
+    toast('Could not join: ' + (e.message || e));
+  }
 }
 
 const inviteCode = () => C.b64uEncode(new Uint8Array([...st.secret, ...st.identity.publicRaw]));
 const inviteLink = () => location.origin + location.pathname + '#join=' + inviteCode();
 
-function showWaiting() {
-  $('invite-code').textContent = inviteCode();
-  show('waiting');
-}
-
 async function shareInvite() {
   const url = inviteLink();
   if (navigator.share) {
     try {
-      await navigator.share({ title: 'PairChat invite', text: 'Join my private PairChat:', url });
+      await navigator.share({ title: 'PairChat', text: 'Chat with me on PairChat:', url });
       return;
     } catch (e) {
       if (e.name === 'AbortError') return;
     }
   }
-  copyText(url, 'Invite link copied. Paste it in a message to the other phone.');
+  copyText(url, 'Link copied. Paste it in a message to your partner.');
 }
 
 async function copyText(text, message = 'Copied') {
@@ -195,15 +207,42 @@ async function copyText(text, message = 'Copied') {
   }
 }
 
+/** Kept only so a goodbye can be sent if the phone kills the app. Deleted when the chat ends. */
+async function rememberForGoodbye() {
+  st.byeBody = await byeBody(st); // prepared now, so closing the app can send it instantly
+  await S.set('lastChat', { topic: st.topic, chatKey: st.chatKey, role: st.role });
+}
+
+// ───────────────────────────── ending a chat ─────────────────────────────
+
+/** End the chat: erase everything, optionally tell the partner, and make a new code. */
+async function endChat(message, tellPartner) {
+  if (st.ended) return;
+  const s = st;
+  if (tellPartner && s.chatKey) {
+    try { await R.publish(s.topic, await byeBody(s)); } catch { /* their chat ends when they close the app */ }
+  }
+  await S.del('lastChat');
+  await newCode();
+  if (message) toast(message);
+}
+
+// Closing the app: say goodbye right away (best effort; also retried at next start).
+window.addEventListener('pagehide', (e) => {
+  if (e.persisted || !st.byeBody) return;
+  R.publish(st.topic, st.byeBody, true).catch(() => {});
+});
+
 // ───────────────────────────── relay connection ─────────────────────────────
 
 function startRelay() {
-  st.sub?.close();
-  st.sub = R.subscribe(
-    st.topic,
-    () => (st.lastTime ? String(st.lastTime - 120) : 'all'),
-    (m) => { st.queue = st.queue.then(() => handleRelay(m)).catch((e) => console.error(e)); },
+  const s = st;
+  s.sub = R.subscribe(
+    s.topic,
+    () => (s.lastTime ? String(s.lastTime - 120) : 'all'),
+    (m) => { s.queue = s.queue.then(() => (s === st ? handleRelay(m) : null)).catch((e) => console.error(e)); },
     (online) => {
+      if (s !== st) return;
       st.online = online;
       updateHeader();
       if (online) flushOutbox();
@@ -213,7 +252,7 @@ function startRelay() {
 }
 
 async function handleRelay(m) {
-  if (!st.role || st.seen.has(m.id)) return;
+  if (st.seen.has(m.id)) return;
   const body = m.message || '';
   let done = true;
   try {
@@ -232,26 +271,19 @@ async function handleRelay(m) {
       }
       if (sealed) {
         let ev = null;
-        try { ev = JSON.parse(C.utf8.decode(await C.open(st.chatKey, sealed, aadEvent()))); } catch { /* not for us */ }
+        try { ev = JSON.parse(C.utf8.decode(await C.open(st.chatKey, sealed, aadEvent(st.topic)))); } catch { /* not for us */ }
         if (ev && ev.from !== st.role) await applyEvent(ev);
       }
     }
   } finally {
-    if (done) markSeen(m.id, m.time);
+    if (done) {
+      st.seen.add(m.id);
+      if (m.time > st.lastTime) st.lastTime = m.time;
+    }
   }
 }
 
-let seenSaveTimer;
-function markSeen(id, time) {
-  st.seen.add(id);
-  st.seenList.push(id);
-  if (st.seenList.length > 3000) st.seenList.splice(0, st.seenList.length - 3000);
-  if (time > st.lastTime) st.lastTime = time;
-  clearTimeout(seenSaveTimer);
-  seenSaveTimer = setTimeout(() => saveKv({ seen: st.seenList, lastTime: st.lastTime }), 500);
-}
-
-/** Phone A receives phone B's hello → pairing complete. */
+/** The code's owner receives the partner's hello → connected. */
 async function handleHello(body) {
   if (st.role !== 'A') return;
   const [, pubStr, sealedStr] = body.split('.');
@@ -262,17 +294,17 @@ async function handleHello(body) {
     pub = C.b64uDecode(pubStr);
     if (st.peerRaw) {
       if (C.bytesEqual(pub, st.peerRaw)) queueAck('hello'); // partner didn't get our ack yet
-      return; // a third phone can never join
+      return; // nobody else can join
     }
     key = await C.deriveChatKey(st.identity.privateKey, pub, st.secret);
-    info = JSON.parse(C.utf8.decode(await C.open(key, C.b64uDecode(sealedStr), aadHello())));
+    info = JSON.parse(C.utf8.decode(await C.open(key, C.b64uDecode(sealedStr), aadHello(st.topic))));
   } catch {
-    return; // not a valid hello for this invite
+    return; // not a valid hello for this code
   }
   Object.assign(st, { peerRaw: pub, chatKey: key, peerNick: String(info.nick || '').slice(0, 30), peerNickTs: info.ts || 0 });
-  await saveKv({ peerRaw: pub, chatKey: key, peerNick: st.peerNick, peerNickTs: st.peerNickTs });
-  await enterChat();
-  toast('Paired! 🎉 Tip: compare the safety code (menu ⋮) with your partner.');
+  await rememberForGoodbye();
+  enterChat();
+  toast(`Connected with ${st.peerNick || 'your partner'} 🎉`);
   queueAck('hello');
   await sendNickname();
 }
@@ -287,38 +319,35 @@ async function applyEvent(ev) {
       if (st.tombstones.has(ev.id) || ev.ts <= st.clearedAt || st.messages.some((x) => x.id === ev.id)) return;
       const rec = { id: ev.id, mine: false, ts: ev.ts, type: ev.k === 'img' ? 'image' : 'text' };
       if (ev.k === 'msg') rec.text = String(ev.text); else rec.image = C.b64uDecode(ev.data);
-      await S.put('messages', rec);
       addMessage(rec);
       return;
     }
     case 'del':
       queueAck(ev.id);
-      await deleteLocal(ev.target);
+      deleteLocal(ev.target);
       return;
     case 'clear':
       queueAck(ev.id);
-      await clearLocal(ev.ts);
+      clearLocal(ev.ts);
       return;
     case 'nick':
       queueAck(ev.id);
       if (ev.ts > st.peerNickTs) {
         Object.assign(st, { peerNick: String(ev.nick).slice(0, 30), peerNickTs: ev.ts });
-        await saveKv({ peerNick: st.peerNick, peerNickTs: st.peerNickTs });
         updateHeader();
       }
       return;
     case 'ack':
       for (const id of ev.ids || []) {
         st.acked.add(id);
-        await S.remove('outbox', id);
-        await setStatus(id, 'delivered');
+        st.outbox.delete(id);
+        setStatus(id, 'delivered');
       }
       updateHeader();
       return;
+    case 'bye':
     case 'unpair':
-      await wipe();
-      showSetup(null);
-      toast('Your partner unpaired. The chat was deleted.');
+      await endChat(`${st.peerNick || 'Your partner'} left. The conversation was erased.`, false);
       return;
     default:
   }
@@ -337,14 +366,14 @@ async function sendAcks() {
   try {
     await transmit(await sealEvent({ k: 'ack', id: C.randomId(), from: st.role, ts: Date.now(), ids }));
   } catch {
-    // Not a problem: the partner sends the item again later, and we confirm it then.
+    // Not a problem: the partner sends the item again, and we confirm it then.
   }
   if (st.pendingAcks.size) queueAck([...st.pendingAcks][0]);
 }
 
-/** Encrypt an event into an outbox item (small → text message, big → file). */
+/** Encrypt an event (small → text message, big → file). */
 async function sealEvent(ev) {
-  const sealed = await C.seal(st.chatKey, C.utf8.encode(JSON.stringify(ev)), aadEvent());
+  const sealed = await C.seal(st.chatKey, C.utf8.encode(JSON.stringify(ev)), aadEvent(st.topic));
   const body = 'pc1.' + C.b64uEncode(sealed);
   const item = { id: ev.id, kind: ev.k, ts: ev.ts, sentAt: 0 };
   if (body.length <= 3900) item.body = body; else item.file = sealed;
@@ -355,22 +384,24 @@ function transmit(item) {
   return item.file ? R.publishFile(st.topic, 'pc1f', item.file) : R.publish(st.topic, item.body);
 }
 
-/** Reliable send: stays in the outbox until the other phone confirms it. */
+/** Reliable send: kept (in memory) until the other phone confirms it. */
 async function queueEvent(ev) {
-  await S.put('outbox', await sealEvent(ev));
+  st.outbox.set(ev.id, await sealEvent(ev));
   flushOutbox();
 }
 
 async function flushOutbox() {
-  if (!st.topic) return;
-  if (st.flushing) { st.flushAgain = true; return; }
-  st.flushing = true;
-  st.flushAgain = false;
-  clearTimeout(st.flushTimer);
+  const s = st;
+  if (!s.topic || s.ended) return;
+  if (s.flushing) { s.flushAgain = true; return; }
+  s.flushing = true;
+  s.flushAgain = false;
+  clearTimeout(s.flushTimer);
   let retry = false;
   try {
-    const items = (await S.all('outbox')).sort((a, b) => a.ts - b.ts);
+    const items = [...s.outbox.values()].sort((a, b) => a.ts - b.ts);
     for (const it of items) {
+      if (s.ended) break;
       const wait = it.file ? RESEND_FILE_AFTER : RESEND_TEXT_AFTER;
       if (it.sentAt && Date.now() - it.sentAt < wait) continue;
       try {
@@ -381,48 +412,46 @@ async function flushOutbox() {
         break;
       }
       it.sentAt = Date.now();
-      if (!st.acked.has(it.id) && await S.getRec('outbox', it.id)) await S.put('outbox', it);
-      await setStatus(it.id, 'sent');
+      setStatus(it.id, 'sent');
     }
   } finally {
-    st.flushing = false;
+    s.flushing = false;
   }
-  if (retry) st.flushTimer = setTimeout(flushOutbox, 20_000);
-  if (st.flushAgain) flushOutbox();
+  if (s.ended) return;
+  if (retry) s.flushTimer = setTimeout(flushOutbox, 20_000);
+  if (s.flushAgain) flushOutbox();
   updateHeader();
 }
 
 // ───────────────────────────── chat screen ─────────────────────────────
 
-async function enterChat() {
-  st.messages = (await S.all('messages')).sort((a, b) => a.ts - b.ts);
+function enterChat() {
   st.stick = true;
   show('chat');
   updateHeader();
   render();
 }
 
-async function updateHeader() {
+function updateHeader() {
   if (!st.chatKey) return;
+  const waitingForPartner = st.role === 'B' && st.outbox.has('hello');
   const name = st.peerNick || 'Partner';
   $('peer-name').textContent = name;
   $('peer-avatar').textContent = (Array.from(name)[0] || '?').toUpperCase();
-  st.waitingForPartner = st.role === 'B' && !!(await S.getRec('outbox', 'hello'));
   let status;
   if (!st.online) status = 'Connecting…';
-  else if (st.waitingForPartner) status = 'Waiting for your partner to open PairChat…';
+  else if (waitingForPartner) status = 'Waiting for your partner to connect…';
   else status = st.verified ? '✅ Verified · end-to-end encrypted' : '🔒 End-to-end encrypted · tap to verify';
   $('peer-status').textContent = status;
   document.title = `${name} · PairChat`;
 }
 
-async function setStatus(id, status) {
+function setStatus(id, status) {
   const rec = st.messages.find((x) => x.id === id && x.mine);
   if (!rec) return;
   const order = { pending: 0, sent: 1, delivered: 2 };
   if (order[status] <= order[rec.status]) return;
   rec.status = status;
-  await S.put('messages', rec);
   render();
 }
 
@@ -536,7 +565,6 @@ async function sendMessage(type, payload) {
   const rec = { id: ev.id, mine: true, ts: ev.ts, type, status: 'pending' };
   if (type === 'text') { ev.k = 'msg'; ev.text = payload; rec.text = payload; }
   else { ev.k = 'img'; ev.data = C.b64uEncode(payload); rec.image = payload; }
-  await S.put('messages', rec);
   addMessage(rec);
   await queueEvent(ev);
 }
@@ -551,7 +579,7 @@ async function sendText() {
     await sendMessage('text', text);
   } catch (e) {
     console.error(e);
-    toast('Message could not be saved.');
+    toast('Message could not be sent.');
   }
 }
 
@@ -567,9 +595,8 @@ async function sendPicture(file) {
 }
 
 async function sendNickname() {
-  const old = (await S.all('outbox')).filter((x) => x.kind === 'nick').map((x) => x.id);
-  if (old.length) await S.remove('outbox', ...old);
-  await queueEvent({ k: 'nick', id: C.randomId(), from: st.role, ts: Date.now(), nick: st.myNick });
+  for (const it of st.outbox.values()) if (it.kind === 'nick') st.outbox.delete(it.id);
+  await queueEvent({ k: 'nick', id: C.randomId(), from: st.role, ts: Date.now(), nick: myNick });
 }
 
 async function loadImage(file) {
@@ -613,51 +640,28 @@ async function compressImage(file) {
   throw new Error('Picture too large');
 }
 
-// ───────────────────────────── delete / clear / unpair ─────────────────────────────
+// ───────────────────────────── delete / clear ─────────────────────────────
 
-async function deleteLocal(id) {
+function deleteLocal(id) {
   st.tombstones.add(id);
-  await S.set('tombstones', [...st.tombstones].slice(-2000));
-  await S.remove('messages', id);
-  await S.remove('outbox', id);
+  st.outbox.delete(id);
   const url = st.urls.get(id);
   if (url) { URL.revokeObjectURL(url); st.urls.delete(id); }
   st.messages = st.messages.filter((x) => x.id !== id);
   render();
 }
 
-async function clearLocal(ts) {
+function clearLocal(ts) {
   st.clearedAt = Math.max(st.clearedAt, ts);
-  await S.set('clearedAt', st.clearedAt);
-  const gone = st.messages.filter((x) => x.ts <= ts);
-  if (gone.length) await S.remove('messages', ...gone.map((x) => x.id));
-  const staleOut = (await S.all('outbox')).filter((x) => ['msg', 'img', 'del'].includes(x.kind) && x.ts <= ts);
-  if (staleOut.length) await S.remove('outbox', ...staleOut.map((x) => x.id));
-  for (const g of gone) {
+  for (const it of st.outbox.values()) {
+    if (['msg', 'img', 'del'].includes(it.kind) && it.ts <= ts) st.outbox.delete(it.id);
+  }
+  for (const g of st.messages.filter((x) => x.ts <= ts)) {
     const url = st.urls.get(g.id);
     if (url) { URL.revokeObjectURL(url); st.urls.delete(g.id); }
   }
   st.messages = st.messages.filter((x) => x.ts > ts);
   render();
-}
-
-/** Remove everything about this chat from this phone (the nickname is kept). */
-async function wipe() {
-  st.sub?.close();
-  st.sub = null;
-  clearTimeout(st.ackTimer);
-  clearTimeout(st.flushTimer);
-  await S.clearStore('messages');
-  await S.clearStore('outbox');
-  await S.del('role', 'secret', 'identity', 'peerRaw', 'chatKey', 'peerNick', 'peerNickTs', 'verified',
-    'clearedAt', 'lastTime', 'seen', 'tombstones');
-  for (const url of st.urls.values()) URL.revokeObjectURL(url);
-  Object.assign(st, {
-    role: null, secret: null, topic: null, identity: null, peerRaw: null, chatKey: null, peerNick: '',
-    peerNickTs: 0, verified: false, clearedAt: 0, messages: [], urls: new Map(), tombstones: new Set(),
-    seen: new Set(), seenList: [], lastTime: 0, acked: new Set(), pendingAcks: new Set(), online: false,
-  });
-  $('msg-list').replaceChildren();
 }
 
 async function deleteMessage(id) {
@@ -668,42 +672,32 @@ async function deleteMessage(id) {
     danger: true,
   });
   if (!ok) return;
-  await deleteLocal(id);
+  deleteLocal(id);
   await queueEvent({ k: 'del', id: C.randomId(), from: st.role, ts: Date.now(), target: id });
 }
 
 async function clearChat() {
   const ok = await dialog({
     title: 'Clear chat?',
-    body: 'All messages and pictures will be deleted from BOTH phones. This cannot be undone.',
+    body: 'All messages and pictures will be deleted from BOTH phones. You stay connected.',
     okText: 'Clear for both',
     danger: true,
   });
   if (!ok) return;
   const ts = Date.now();
-  await clearLocal(ts);
+  clearLocal(ts);
   await queueEvent({ k: 'clear', id: C.randomId(), from: st.role, ts });
   toast('Chat cleared');
 }
 
-async function unpair(fromWaiting = false) {
-  const ok = await dialog(fromWaiting
-    ? { title: 'Cancel invite?', body: 'The invite will stop working.', okText: 'Cancel invite', cancelText: 'Keep', danger: true }
-    : {
-      title: 'Unpair & delete everything?',
-      body: 'The whole chat will be deleted from this phone, and your partner’s phone will be told to delete it too. You can pair again afterwards with a new invite.',
-      okText: 'Delete everything',
-      danger: true,
-    });
-  if (!ok) return;
-  if (st.chatKey) {
-    try {
-      await transmit(await sealEvent({ k: 'unpair', id: C.randomId(), from: st.role, ts: Date.now() }));
-    } catch { /* partner will simply stop receiving */ }
-  }
-  await wipe();
-  showSetup(null);
-  toast(fromWaiting ? 'Invite cancelled' : 'Chat deleted');
+async function disconnect() {
+  const ok = await dialog({
+    title: 'Disconnect?',
+    body: 'The conversation will be erased from both phones, and you’ll get a new chat code.',
+    okText: 'Disconnect',
+    danger: true,
+  });
+  if (ok) await endChat('Disconnected. The conversation was erased.', true);
 }
 
 // ───────────────────────────── message actions ─────────────────────────────
@@ -764,11 +758,6 @@ async function showVerify() {
     grid.append(s);
   }
   body.append(p, grid);
-  if (st.verified) {
-    const v = document.createElement('p');
-    v.textContent = '✅ You marked this chat as verified.';
-    body.append(v);
-  }
   const ok = await dialog({
     title: 'Safety code',
     body,
@@ -777,20 +766,20 @@ async function showVerify() {
   });
   if (ok && !st.verified) {
     st.verified = true;
-    await S.set('verified', true);
     updateHeader();
     toast('Marked as verified');
   }
 }
 
 async function changeNickname() {
-  const value = await dialog({ title: 'Your nickname', input: st.myNick, okText: 'Save' });
+  const value = await dialog({ title: 'Your nickname', input: myNick, okText: 'Save' });
   if (value === false) return;
   const nick = String(value).trim().replace(/\s+/g, ' ').slice(0, 30);
   if (!nick) return;
-  st.myNick = nick;
+  myNick = nick;
   await S.set('nickname', nick);
-  await sendNickname();
+  $('me-name').textContent = nick;
+  if (st.chatKey) await sendNickname();
   toast('Nickname updated');
 }
 
@@ -845,13 +834,13 @@ function autoGrow() {
 function wireUi() {
   $('btn-retry').onclick = () => location.reload();
 
-  $('btn-create').onclick = createChat;
-  $('btn-join').onclick = joinChat;
-  $('setup-code').onkeydown = (e) => { if (e.key === 'Enter') joinChat(); };
-
+  $('btn-continue').onclick = saveNickFromSetup;
+  $('setup-nick').onkeydown = (e) => { if (e.key === 'Enter') saveNickFromSetup(); };
+  $('btn-join').onclick = () => joinChat(parseInvite($('setup-code').value));
+  $('setup-code').onkeydown = (e) => { if (e.key === 'Enter') $('btn-join').click(); };
   $('btn-share').onclick = shareInvite;
-  $('btn-copy').onclick = () => copyText(inviteLink(), 'Invite link copied. Paste it in a message to the other phone.');
-  $('btn-cancel-invite').onclick = () => unpair(true);
+  $('btn-copy').onclick = () => copyText(inviteLink(), 'Link copied. Paste it in a message to your partner.');
+  $('btn-rename').onclick = changeNickname;
 
   $('btn-menu').onclick = () => { $('menu-backdrop').hidden = false; };
   $('btn-peer').onclick = showVerify;
@@ -861,7 +850,7 @@ function wireUi() {
     if (action === 'verify') showVerify();
     else if (action === 'nick') changeNickname();
     else if (action === 'clear') clearChat();
-    else if (action === 'unpair') unpair(false);
+    else if (action === 'unpair') disconnect();
   };
 
   const ta = $('text-input');
@@ -914,10 +903,10 @@ function wireUi() {
   });
   $('viewer').onclick = () => { $('viewer').hidden = true; };
 
-  // Phones pause apps in the background: reconnect and resend when PairChat comes back.
+  // Switching to another app for a moment does NOT end the chat; reconnect when back.
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { st.hiddenAt = Date.now(); return; }
-    if (st.sub && (!st.online || Date.now() - st.hiddenAt > 30_000)) st.sub.restart();
+    if (document.hidden) { hiddenAt = Date.now(); return; }
+    if (st.sub && (!st.online || Date.now() - hiddenAt > 30_000)) st.sub.restart();
     flushOutbox();
   });
   window.addEventListener('online', () => { st.sub?.restart(); flushOutbox(); });

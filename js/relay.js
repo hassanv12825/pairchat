@@ -16,9 +16,9 @@ async function check(res) {
   return res.json();
 }
 
-/** Publish a short (≤ 4 KB) text message. */
-export async function publish(topic, text) {
-  return check(await fetch(`${base}/${topic}`, { method: 'POST', body: text }));
+/** Publish a short (≤ 4 KB) text message. `keepalive` lets it finish while the app is closing. */
+export async function publish(topic, text, keepalive = false) {
+  return check(await fetch(`${base}/${topic}`, { method: 'POST', body: text, keepalive }));
 }
 
 /** Publish bigger data (pictures, long texts) as an attachment. Kept by ntfy.sh for 3 hours. */
