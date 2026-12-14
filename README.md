@@ -61,7 +61,7 @@ Tip: add PairChat to your home screen so it opens like an app. iPhone: Share →
 ## How the privacy works (for the curious)
 
 - When pairing, each phone makes its own secret key, and that key never leaves the phone. The phones combine their keys with a secret from the invite to get a shared **AES-256** key. The relay never sees it.
-- The relay (ntfy.sh) only sees random-looking scrambled data at an unguessable address. It can't see text, pictures, nicknames, or even which message is a picture.
+- The relay (ntfy.sh) only sees random-looking scrambled data at an unguessable address. It can't see text, pictures, or even which message is a picture.
 - **Two phones maximum.** A code works only for the first phone that joins. If a third phone uses the same code or link while two are connected, it's told *“That chat is already full”* and can't read or send anything.
 - All encryption uses the phone browser's built-in Web Crypto. There are no extra libraries.
 
